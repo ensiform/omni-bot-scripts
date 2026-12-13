@@ -14,6 +14,10 @@
 //    map goals, so they are found through the global sensory records.
 //  - Resupply is a touch pickup. There is no cabinet +use step.
 //  - Engineers spend cells on sentries/dispensers, so cells count as ammo.
+//  - Friendly supply stations are interactive ammo sources. Following TF2's
+//    CTFBotGetAmmo dispenser rule: non-engineers use any active station;
+//    engineers use any active station before their first sentry, and only a
+//    fully upgraded station once they have a sentry.
 
 this.Name = "Resupply";
 this.Parent = "HighLevel";
@@ -36,10 +40,15 @@ this.RepathDistance = 96.0;
 this.GoalQuery = {};
 this.DestGoals = null;
 this.DroppedTarget = null;
+this.SupplyStations = null;
+this.StationTarget = null;
+this.StationKeyBase = 2000;
 this.MapGoal = null;
 this.TargetEntity = null;
 this.LastFailedEntity = null;
 this.LastFailedTime = 0;
+this.LastFailedStation = null;
+this.LastFailedStationTime = 0;
 this.StaticBlockedUntil = 0;
 this.LastPathPos = null;
 this.WaitStart = 0;
@@ -108,6 +117,72 @@ this.FindDropped = function(category)
 	return this.Bot.GetNearestEntityByCategory(category);
 };
 
+this.CanUseLowLevelStations = function()
+{
+	if (this.Bot.GetClass() != CLASS.ENGINEER)
+	{
+		return true;
+	}
+
+	// TF2's CTFBotGetAmmo rule: an Engineer with a sentry prefers ammo packs
+	// and only uses a friendly dispenser once it is fully upgraded. Without a
+	// sentry, any friendly dispenser is a valid bootstrap source.
+	if (this.Bot.GetSentryStatus(this.SentryStatus))
+	{
+		return false;
+	}
+
+	return true;
+};
+
+this.FindSupplyStations = function(allowLowLevel)
+{
+	tbl = table();
+	this.Bot.GetAllAlly(CAT.BUILDABLE, CLASS.DISPENSER, tbl);
+
+	stations = table();
+	foreach (ent in tbl)
+	{
+		if (!EntityIsValid(ent))
+		{
+			continue;
+		}
+
+		// Skip a station that is still building or disabled.
+		if (GetEntFlags(ent, ENTFLAG.DISABLED, ENTFLAG.BUILDINPROGRESS))
+		{
+			continue;
+		}
+
+		if (this.LastFailedStation && ent == this.LastFailedStation &&
+			GetTime() - this.LastFailedStationTime < 10.0)
+		{
+			continue;
+		}
+
+		health = Util.GetEntHealth(ent);
+		if (health == null || health <= 0)
+		{
+			continue;
+		}
+
+		if (!allowLowLevel && !GetEntFlags(ent, ENTFLAG.LEVEL3))
+		{
+			continue;
+		}
+
+		pos = GetEntPosition(ent);
+		if (!pos)
+		{
+			continue;
+		}
+
+		stations[tableCount(stations)] = { Entity = ent, Position = pos };
+	}
+
+	return stations;
+};
+
 this.GetPriority = function()
 {
 	for (;;)
@@ -115,6 +190,7 @@ this.GetPriority = function()
 		this.Priority = 0;
 		this.DestGoals = null;
 		this.DroppedTarget = null;
+		this.SupplyStations = null;
 
 		if (this.LastFailedEntity && GetTime() - this.LastFailedTime > 10.0)
 		{
@@ -151,7 +227,16 @@ this.GetPriority = function()
 				}
 				this.DroppedTarget = dropped;
 
-				if (this.DestGoals || EntityIsValid(dropped))
+				if (needAmmo)
+				{
+					stations = this.FindSupplyStations(this.CanUseLowLevelStations());
+					if (tableCount(stations) > 0)
+					{
+						this.SupplyStations = stations;
+					}
+				}
+
+				if (this.DestGoals || EntityIsValid(dropped) || this.SupplyStations)
 				{
 					if (needHealth)
 					{
@@ -175,6 +260,7 @@ this.PickTarget = function()
 {
 	this.MapGoal = null;
 	this.TargetEntity = null;
+	this.StationTarget = null;
 	this.LastPathPos = null;
 	this.WaitStart = 0;
 
@@ -193,7 +279,8 @@ this.PickTarget = function()
 		}
 	}
 
-	// Use a key outside the map goal table range for the dropped entity.
+	// Use keys outside the map goal table range for dropped items and
+	// friendly supply stations.
 	this.DroppedKey = 1000;
 	if (dropped)
 	{
@@ -205,6 +292,14 @@ this.PickTarget = function()
 		else
 		{
 			dropped = null;
+		}
+	}
+
+	if (this.SupplyStations)
+	{
+		for (i = 0; i < tableCount(this.SupplyStations); ++i)
+		{
+			positions[this.StationKeyBase + i] = this.SupplyStations[i].Position;
 		}
 	}
 
@@ -236,6 +331,19 @@ this.PickTarget = function()
 	{
 		this.TargetEntity = dropped;
 		this.DebugPrint("fetching dropped resupply");
+	}
+	else if (id >= this.StationKeyBase)
+	{
+		idx = id - this.StationKeyBase;
+		this.StationTarget = this.SupplyStations[idx];
+		if (!this.StationTarget)
+		{
+			this.NextRetryTime = GetTime() + 5.0;
+			this.Finished();
+			return false;
+		}
+		this.DebugPrint("using friendly supply station " +
+						GetGameIdFromEntity(this.StationTarget.Entity));
 	}
 	else
 	{
@@ -271,8 +379,15 @@ this.FailTarget = function()
 		this.LastFailedTime = GetTime();
 	}
 
+	if (this.StationTarget)
+	{
+		this.LastFailedStation = this.StationTarget.Entity;
+		this.LastFailedStationTime = GetTime();
+	}
+
 	this.MapGoal = null;
 	this.TargetEntity = null;
+	this.StationTarget = null;
 	this.LastPathPos = null;
 	this.WaitStart = 0;
 };
@@ -328,6 +443,39 @@ this.CheckTargetAtPosition = function()
 	return false;
 };
 
+this.SupplyFromStation = function(timeout)
+{
+	ent = this.StationTarget.Entity;
+	id = GetGameIdFromEntity(ent);
+	start = GetTime();
+
+	this.DebugPrint("supplying ammo from station " + id);
+	while (this.IsActive() && GetTime() - start < timeout)
+	{
+		if (!this.NeedsAmmo())
+		{
+			return true;
+		}
+
+		if (!EntityIsValid(ent) || GetEntFlags(ent, ENTFLAG.DISABLED))
+		{
+			return false;
+		}
+
+		if (id)
+		{
+			this.Bot.ExecCommand("supply ammo " + id);
+		}
+		else
+		{
+			this.Bot.ExecCommand("supply ammo");
+		}
+		sleep(0.5);
+	}
+
+	return !this.NeedsAmmo();
+};
+
 this.Update = function()
 {
 	while (this.IsActive())
@@ -340,7 +488,18 @@ this.Update = function()
 		}
 
 		pos = null;
-		if (this.MapGoal)
+		if (this.StationTarget)
+		{
+			if (!EntityIsValid(this.StationTarget.Entity) ||
+				GetEntFlags(this.StationTarget.Entity, ENTFLAG.DISABLED))
+			{
+				this.DebugPrint("supply station disappeared");
+				this.Finished();
+				return;
+			}
+			pos = this.StationTarget.Position;
+		}
+		else if (this.MapGoal)
 		{
 			pos = this.MapGoal.GetUsePoint(-1);
 		}
@@ -363,6 +522,21 @@ this.Update = function()
 		}
 
 		dist = this.Bot.DistanceTo(pos);
+		if (this.StationTarget && dist <= 45.0)
+		{
+			this.Stop();
+			if (!this.SupplyFromStation(15.0))
+			{
+				this.DebugPrint("supply station did not give ammo");
+				this.FailTarget();
+				this.Finished();
+				return;
+			}
+			this.DebugPrint("resupplied from station");
+			this.Finished();
+			return;
+		}
+
 		if (dist <= 48.0)
 		{
 			// ETF resupply is a touch pickup, not a cabinet +use. Keep
@@ -410,8 +584,10 @@ this.Exit = function()
 	this.Stop();
 	this.MapGoal = null;
 	this.TargetEntity = null;
+	this.StationTarget = null;
 	this.DestGoals = null;
 	this.DroppedTarget = null;
+	this.SupplyStations = null;
 	this.LastPathPos = null;
 	this.WaitStart = 0;
 };

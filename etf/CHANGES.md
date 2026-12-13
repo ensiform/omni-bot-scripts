@@ -62,6 +62,13 @@ local changes relative to the legacy package:
     nothing (ETF `clientstats` gating), blocks static bags briefly and falls
     back to dropped player backpacks/ammo boxes.
   - Engineers treat cells below the next building cost as an ammo need.
+  - Friendly supply stations are treated as ammo sources with the TF2
+    `CTFBotGetAmmo` dispenser rule: non-engineers use any active station, and
+    engineers use any active station before their first sentry, but only a
+    level 3 station once they have a sentry. Stations that are building,
+    disabled, destroyed, or recently out of ammo are skipped.
+  - Supply stations are used with the real ETF interaction
+    (`supply ammo <entityId>`), not by standing nearby.
 
 The following C++ changes are in the Omni-Bot source repository, not in this
 script repo:
@@ -82,3 +89,6 @@ script repo:
   records for the nearest matching category, including entities never seen;
   used for long-range dropped backpack/ammo runs. Static resupply is handled
   through map goals instead.
+- ETF entity flags now expose `LEVEL2`/`LEVEL3` for supply stations as well as
+  sentries, so scripts can apply the TF2-style "fully upgraded dispenser"
+  selection rule.
