@@ -1,15 +1,16 @@
 // Engineer buildout v1.
 //
 // Scope for this pass:
-//  - place a supply station near the defended flag,
-//  - wait for cells from it,
 //  - place an autosentry toward the enemy approach,
+//  - get more cells (normal pickup goals / map ammo),
+//  - place a supply station once affordable,
+//  - use the supply station with the real `supply ammo <id>` command,
 //  - stop once both exist.
 //
-// Not in this pass: sentry/dispenser upgrades, dispenser level handling, and
-// sentry rotation. Sensible sentry facing is handled by building it from the
-// enemy side while facing back toward the base; the game gives the sentry the
-// engineer's opposite facing.
+// Not in this pass: sentry/dispenser upgrades and sentry rotation. Sensible
+// sentry facing is handled by building it from the enemy side while facing
+// back toward the base; the game gives the sentry the engineer's opposite
+// facing.
 
 this.Name = "Engineer";
 this.Parent = "HighLevel";
@@ -294,14 +295,24 @@ this.WaitForCells = function(target, timeout)
         return true;
     }
 
+    disp = null;
     dispPos = null;
-    if (this.Bot.GetDispenserStatus(this.DispenserStatus))
+    if (EntityIsValid(this.DispenserEntity))
+    {
+        disp = this.DispenserEntity;
+    }
+    else if (this.Bot.GetDispenserStatus(this.DispenserStatus))
+    {
+        disp = this.DispenserStatus.Entity;
+    }
+
+    if (EntityIsValid(disp))
+    {
+        dispPos = GetEntPosition(disp);
+    }
+    else if (this.Bot.GetDispenserStatus(this.DispenserStatus))
     {
         dispPos = this.DispenserStatus.Position;
-    }
-    else if (EntityIsValid(this.DispenserEntity))
-    {
-        dispPos = GetEntPosition(this.DispenserEntity);
     }
 
     if (!dispPos)
@@ -309,7 +320,33 @@ this.WaitForCells = function(target, timeout)
         return false;
     }
 
-    this.DebugPrint("waiting for cells " + this.GetCells() + "/" + target);
+    // Supply stations are interactive in ETF; standing nearby does nothing.
+    // Get within the 50 unit repair range and issue the supply command.
+    if (!this.MoveTo(dispPos, 45.0, 10.0))
+    {
+        for (i = 0; i < 20 && this.IsActive(); ++i)
+        {
+            if (this.Bot.DistanceTo(dispPos) <= 45.0)
+            {
+                break;
+            }
+            this.Bot.MoveTowards(dispPos, 40.0);
+            sleep(0.2);
+        }
+    }
+
+    if (this.Bot.DistanceTo(dispPos) > 50.0)
+    {
+        return false;
+    }
+
+    dispId = 0;
+    if (EntityIsValid(disp))
+    {
+        dispId = GetGameIdFromEntity(disp);
+    }
+
+    this.DebugPrint("supplying ammo from dispenser " + dispId);
     start = GetTime();
     while (this.IsActive() && GetTime() - start < timeout)
     {
@@ -318,11 +355,18 @@ this.WaitForCells = function(target, timeout)
             return true;
         }
 
-        this.Bot.MoveTowards(dispPos, 50.0);
-        sleep(0.3);
+        if (dispId)
+        {
+            this.Bot.ExecCommand("supply ammo " + dispId);
+        }
+        else
+        {
+            this.Bot.ExecCommand("supply ammo");
+        }
+        sleep(0.5);
     }
 
-    this.DebugPrint("cell wait timed out at " + this.GetCells());
+    this.DebugPrint("supply wait timed out at " + this.GetCells());
     return this.GetCells() >= target;
 };
 
@@ -342,9 +386,19 @@ this.GetPriority = function()
             if (own && enemy && own.GoalState == this.FLAG_AT_BASE)
             {
                 this.RefreshBuildables();
-                if (!this.SentryOk || !this.DispenserOk)
+                if (!this.SentryOk)
                 {
-                    this.Priority = 0.9;
+                    if (this.GetCells() >= this.SentryBuildCost || this.DispenserOk)
+                    {
+                        this.Priority = 0.9;
+                    }
+                }
+                else if (!this.DispenserOk)
+                {
+                    if (this.GetCells() >= this.DispBuildCost)
+                    {
+                        this.Priority = 0.9;
+                    }
                 }
             }
         }
@@ -384,43 +438,7 @@ this.Update = function()
 
         this.RefreshBuildables();
 
-        // Dispenser first: it supplies the cells needed for the sentry.
-        if (!this.DispenserOk)
-        {
-            if (this.Bot.HasEntityFlag(ENTFLAG.BUILDING_DISP))
-            {
-                this.HoldBuild(spots.dispSpot);
-                continue;
-            }
-
-            if (this.GetCells() < this.DispBuildCost)
-            {
-                this.DebugPrint("not enough cells for dispenser: " + this.GetCells());
-                this.NextActionTime = GetTime() + this.ActionCooldown;
-                this.Finished();
-                return;
-            }
-
-            if (!this.BuildAt(spots.dispStand, spots.dispSpot,
-                              BTN.BUILDDISPENSER, ENTFLAG.BUILDING_DISP))
-            {
-                this.NextActionTime = GetTime() + this.ActionCooldown;
-                this.Finished();
-                return;
-            }
-
-            sleep(0.5);
-            this.RefreshBuildables();
-            if (!this.DispenserOk)
-            {
-                this.DebugPrint("dispenser not reported after build");
-                this.NextActionTime = GetTime() + 3.0;
-                this.Finished();
-                return;
-            }
-            continue;
-        }
-
+        // Sentry first; it is the actual defensive value.
         if (!this.SentryOk)
         {
             if (this.Bot.HasEntityFlag(ENTFLAG.BUILDING_SG))
@@ -431,9 +449,18 @@ this.Update = function()
 
             if (this.GetCells() < this.SentryBuildCost)
             {
-                if (!this.WaitForCells(this.SentryBuildCost, 10.0))
+                if (this.DispenserOk)
                 {
-                    this.NextActionTime = GetTime() + this.ActionCooldown;
+                    if (!this.WaitForCells(this.SentryBuildCost, 8.0))
+                    {
+                        this.NextActionTime = GetTime() + this.ActionCooldown;
+                        this.Finished();
+                        return;
+                    }
+                }
+                else
+                {
+                    this.DebugPrint("need ammo for sentry; yielding to pickups");
                     this.Finished();
                     return;
                 }
@@ -456,6 +483,47 @@ this.Update = function()
                 this.Finished();
                 return;
             }
+            continue;
+        }
+
+        // Sentry exists. Build the dispenser when we can afford it; otherwise
+        // yield so the normal pickup/defense goals can get us ammo.
+        if (!this.DispenserOk)
+        {
+            if (this.Bot.HasEntityFlag(ENTFLAG.BUILDING_DISP))
+            {
+                this.HoldBuild(spots.dispSpot);
+                continue;
+            }
+
+            if (this.GetCells() < this.DispBuildCost)
+            {
+                this.DebugPrint("need ammo for dispenser: " + this.GetCells());
+                this.Finished();
+                return;
+            }
+
+            if (!this.BuildAt(spots.dispStand, spots.dispSpot,
+                              BTN.BUILDDISPENSER, ENTFLAG.BUILDING_DISP))
+            {
+                this.NextActionTime = GetTime() + this.ActionCooldown;
+                this.Finished();
+                return;
+            }
+
+            sleep(0.5);
+            this.RefreshBuildables();
+            if (!this.DispenserOk)
+            {
+                this.DebugPrint("dispenser not reported after build");
+                this.NextActionTime = GetTime() + 3.0;
+                this.Finished();
+                return;
+            }
+
+            // ETF dispensers are interactive. Demonstrate the supply command
+            // so the dispenser is used rather than just stood next to.
+            this.WaitForCells(this.SentryBuildCost, 5.0);
             continue;
         }
 

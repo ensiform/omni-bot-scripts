@@ -35,8 +35,11 @@ local changes relative to the legacy package:
   - Melee desirability corrected to real reach (0-40 instead of 0-64) and
     lowered below guns so melee is a fallback.
 - `scripts/goals/goal_engineer.gm`
-  - Engineer buildout v1: place a supply station near the defended flag, wait
-    for cells, then place an autosentry toward the enemy approach.
+  - Engineer buildout v1: place an autosentry toward the enemy approach,
+    yield to the normal pickup goals when more cells are needed, then place a
+    supply station once affordable.
+  - Uses the real ETF dispenser interaction: `supply ammo <entityId>` while
+    within the 50-unit range.
   - Uses buildable status events for sentry/dispenser health/level and the
     supply station position.
   - Sentry facing is set by building from the enemy side while facing back
