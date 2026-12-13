@@ -1,0 +1,5 @@
+Repository: http://svn.assembla.com/svn/omnibot/Enemy-Territory/0.8/
+Revision: 4074
+Imported: 2026-12-13 13:54:37Z
+Paths: global_scripts/, et/scripts/, changelog.txt
+Excluded: et/nav data, tools/, binaries, gui assets

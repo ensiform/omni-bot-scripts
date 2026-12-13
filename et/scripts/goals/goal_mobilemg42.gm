@@ -1,0 +1,131 @@
+// This script contains functionality to allow soldiers to use mobile MG42 at given position
+this.Name = "MOBILEMG42";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+
+this.LimitToWeapon(WEAPON.MOBILE_MG42);
+
+this.GetPriority = function()
+{
+	Util.GetPriority(this,0xbe8488ed /* MOBILEMG42 */, 0, WEAPON.MOBILE_MG42);
+};
+
+this.Enter = function()
+{
+	this.MarkInProgress();
+
+	// finish it once they run out of ammo
+	this.AddFinishCriteria(this.Bot.GetGameEntity(),"not weaponhasammo", WEAPON.MOBILE_MG42_SET, 0);
+};
+
+
+this.Update = function()
+{
+	Util.RouteTo(this);
+	Bot = this.Bot;
+
+	// disable combat movement
+	if (!Bot.DisableCombatMovement)
+	{
+		this.CombatMovementDisabled = true;
+		Bot.DisableCombatMovement = true;
+	}
+
+	// note: they can only select one randomly each time they activate the goal
+	// this is because there is no guarantee that they are able to cycle through each one
+	// given the limits of the weapon while it is set.
+	this.AimVector = Util.GetRandomTableValue(this.MapGoal.AimVectors).Normalize();
+	this.AddAimRequest(Priority.High, "facing", this.AimVector);
+	goalPos = this.MapGoal.GetPosition();
+	Bot.MoveTowards(goalPos, 20);
+	this.OnGoal = true;
+
+	this.AddWeaponRequest(WEAPON.MOBILE_MG42);
+	this.BlockForWeaponChange(WEAPON.MOBILE_MG42);
+
+	Bot.HoldButton(BTN.PRONE, 9999);
+
+	//crawl towards the goal position if medic pushed the soldier away while giving medkits
+	for (i=0; i<35 && (Bot.GetFacing().DotProduct(this.AimVector) < 0.9 || Bot.DistanceTo(goalPos) > 30); ++i)
+	{
+		sleep(0.1);
+	}
+
+	//stop crawling and set the weapon
+	Bot.MoveTowards(Bot.GetPosition());
+	yield();
+	this.AddWeaponRequest(WEAPON.MOBILE_MG42_SET);
+	Bot.MoveTowards(Bot.GetPosition());
+	this.BlockForWeaponChange(WEAPON.MOBILE_MG42_SET);
+
+	//check stance and aim vector
+	for (i=0; i<5 || !Bot.HasEntityFlag(ENTFLAG.PRONE) || Bot.GetFacing().DotProduct(this.AimVector) < 0.85; ++i)
+	{
+		Bot.MoveTowards(Bot.GetPosition());
+		yield();
+		if (i>50)
+		{
+			Util.ScriptDebugPrint(this.MapGoal.GetName(), "timedout");
+			this.BlackboardDelay(10);
+			this.Finished();
+		}
+	}
+
+	// replace the aim request with a low priority one so the targeting system can take over
+	this.AddAimRequest(Priority.Low, "facing", this.AimVector);
+
+	sleep(2);
+	Bot.MoveTowards(this.Bot.GetPosition());
+
+	sleep(RandFloat(this.MapGoal.MinCampTime, this.MapGoal.MaxCampTime) - 2);
+
+	this.BlackboardDelay(5);
+	this.Finished();
+};
+
+this.IsOutOfRange = function(ent)
+{
+	entPos = GetEntPosition(ent);
+	if (!entPos)
+	{
+		return false;
+	}
+
+	v1 = (entPos - this.Bot.GetPosition()).Normalize();
+	return v1.DotProduct(this.AimVector) < 0.65;
+};
+
+this.Events[EVENT.FEEL_PAIN] = function(ent)
+{
+	// ignore non-player ents
+	if (this.FeelPainLocked || !this.OnGoal || !ent || GetGameIdFromEntity(ent) > 63)
+	{
+		return;
+	}
+
+	if (!this.Bot.IsAllied(ent) && this.IsOutOfRange(ent))
+	{
+		this.Bot.HoldButton(BTN.JUMP, 2);
+		this.BlackboardDelay(7);
+		this.Finished();
+	}
+
+	// throttle it since this event can be fired in rapid succession
+	// we'll lose some precision, but this isn't critical functionality
+	this.FeelPainLocked = true;
+	sleep(1);
+	this.FeelPainLocked = false;
+};
+
+this.Exit = function()
+{
+	if (this.CombatMovementDisabled) {
+		this.Bot.DisableCombatMovement = false;
+		this.CombatMovementDisabled = false;
+	}
+	this.Bot.ReleaseButton(BTN.PRONE);
+	this.ReleaseWeaponRequest();
+
+	this.FeelPainLocked = false;
+	this.OnGoal = false;
+};
