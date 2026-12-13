@@ -154,6 +154,8 @@ this.Update = function()
 	this.AddAimRequest(Priority.High, "position", aimPos);
 	sleep(0.4);
 
+	beforeYaw = Util.EngineerGetStatInt(this.Sentry, "yaw");
+
 	// Sets repairEnt/repairTime if the trace hits the sentry.
 	this.Bot.ExecCommand("special");
 	sleep(0.2);
@@ -161,8 +163,18 @@ this.Update = function()
 	this.Bot.ExecCommand("build rotate " + ToInt(this.RotateDelta) + " " + this.SentryId);
 	sleep(0.5);
 
-	this.NextRotateTime = GetTime() + this.RotateInterval;
-	this.DebugPrint("rotation command sent");
+	afterYaw = Util.EngineerGetStatInt(this.Sentry, "yaw");
+	if (afterYaw == beforeYaw)
+	{
+		this.DebugPrint("rotation did not apply (yaw " + beforeYaw + ")");
+		this.NextRotateTime = GetTime() + 10.0;
+	}
+	else
+	{
+		this.NextRotateTime = GetTime() + this.RotateInterval;
+		this.DebugPrint("rotated yaw " + beforeYaw + " -> " + afterYaw);
+	}
+
 	this.Finished();
 };
 
