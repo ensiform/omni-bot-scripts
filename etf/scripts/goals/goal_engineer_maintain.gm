@@ -248,7 +248,7 @@ this.Update = function()
 		if (this.Bot.DistanceTo(pos) > 50.0)
 		{
 			this.ReleaseRepairState();
-			if (!Util.EngineerApproachBuildable(this, pos, 32.0, 45.0, 8.0))
+			if (!Util.EngineerApproachBuildable(this, this.Target, pos, 40.0, 45.0, 8.0))
 			{
 				this.DebugPrint("failed to reach buildable, distance " +
 								ToInt(this.Bot.DistanceTo(pos)));
@@ -310,5 +310,6 @@ this.Exit = function()
 	this.CurrentReason = 0;
 	this.Target = null;
 };
+
 
 

@@ -481,9 +481,27 @@ Util.EngineerGetApproachPosition = function(bot, targetPos, distance)
 	return targetPos + diff * (distance / dist);
 };
 
-Util.EngineerApproachBuildable = function(goal, targetPos, standDistance, range, timeout)
+Util.EngineerGetFrontStand = function(targetPos, yaw, distance)
+{
+	rad = DegToRad(yaw);
+	forward = Vector3(Cos(rad), Sin(rad), 0);
+	return targetPos + forward * distance;
+};
+
+Util.EngineerApproachBuildable = function(goal, ent, targetPos, standDistance, range, timeout)
 {
 	if (goal.Bot.DistanceTo(targetPos) <= range)
+	{
+		return true;
+	}
+
+	// The engineer built the sentry/station from its front side. That stand
+	// point was reachable and is usually on the same deck, unlike an offset
+	// toward the bot's current (possibly lower) position.
+	yaw = this.EngineerGetStatInt(ent, "yaw");
+	front = this.EngineerGetFrontStand(targetPos, yaw, standDistance);
+	if (this.EngineerMoveTo(goal, front, 16.0, timeout) &&
+		goal.Bot.DistanceTo(targetPos) <= range)
 	{
 		return true;
 	}

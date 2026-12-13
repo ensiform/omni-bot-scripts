@@ -140,7 +140,7 @@ this.Update = function()
 		return;
 	}
 
-	if (!Util.EngineerApproachBuildable(this, pos, 32.0, 45.0, 8.0))
+	if (!Util.EngineerApproachBuildable(this, this.Sentry, pos, 40.0, 45.0, 8.0))
 	{
 		this.DebugPrint("failed to reach sentry, distance " +
 						ToInt(this.Bot.DistanceTo(pos)));
@@ -183,5 +183,6 @@ this.Exit = function()
 	this.ReleaseAimRequest();
 	this.Sentry = null;
 };
+
 
 

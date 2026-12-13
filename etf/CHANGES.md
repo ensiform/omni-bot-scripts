@@ -55,9 +55,9 @@ local changes relative to the legacy package:
     engineer has spare shells.
   - Yields to resupply when the engineer cannot pay the ETF cell repair or
     upgrade cost.
-  - Uses the closest waypoint to the building, then a direct approach fallback,
-    instead of offsetting the stand point toward the bot (which could send it
-    back toward the flag).
+  - Approaches from the building's front build stand first, then the closest
+    waypoint, then a direct fallback; an offset toward the bot could be below
+    the deck and send the path back toward the flag.
   - Forces the spanner with a VeryHigh weapon/aim request and waits for the
     switch before attacking.
 - `scripts/goals/goal_engineer_rotate.gm`
