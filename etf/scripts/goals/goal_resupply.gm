@@ -58,9 +58,6 @@ this.WaitStart = 0;
 this.NextRetryTime = 0;
 this.LastDebug = 0;
 
-this.SentryStatus = table();
-this.DispenserStatus = table();
-
 this.DebugPrint = function(msg)
 {
 	if (this.Debug)
@@ -85,6 +82,35 @@ this.IsDefender = function()
 							ROLE.DEFENDER3, ROLE.DEFENSECAPTAIN);
 };
 
+this.GetBuildableCellsNeeded = function(ent)
+{
+	if (!EntityIsValid(ent))
+	{
+		return 0;
+	}
+
+	if (GetEntFlags(ent, ENTFLAG.BUILDINPROGRESS, ENTFLAG.DISABLED))
+	{
+		return 0;
+	}
+
+	needed = 0;
+	health = Util.EngineerGetHealth(ent);
+	maxHealth = Util.EngineerGetMaxHealth(ent);
+	if (maxHealth > 0 && health < maxHealth)
+	{
+		needed = (maxHealth + 4 - health) / 5;
+	}
+
+	level = Util.EngineerGetLevel(ent);
+	if (level > 0 && level < 3 && needed < this.UpgradeCells)
+	{
+		needed = this.UpgradeCells;
+	}
+
+	return needed;
+};
+
 this.GetEngineerCellsNeeded = function()
 {
 	if (this.Bot.GetClass() != CLASS.ENGINEER)
@@ -94,7 +120,8 @@ this.GetEngineerCellsNeeded = function()
 
 	isDefender = this.IsDefender();
 
-	if (!this.Bot.GetSentryStatus(this.SentryStatus))
+	sentry = Util.EngineerFindOwnBuildable(this.Bot, CLASS.SENTRY);
+	if (!EntityIsValid(sentry))
 	{
 		// The Engineer buildout is defender-only. Attacking engineers should
 		// not leave the fight to stockpile cells for a sentry they will not
@@ -106,14 +133,10 @@ this.GetEngineerCellsNeeded = function()
 		return this.SentryCells;
 	}
 
-	needed = 0;
-	if (this.SentryStatus.MaxHealth > 0 &&
-		this.SentryStatus.Health < this.SentryStatus.MaxHealth)
-	{
-		needed = (this.SentryStatus.MaxHealth + 4 - this.SentryStatus.Health) / 5;
-	}
+	needed = this.GetBuildableCellsNeeded(sentry);
 
-	if (!this.Bot.GetDispenserStatus(this.DispenserStatus))
+	disp = Util.EngineerFindOwnBuildable(this.Bot, CLASS.DISPENSER);
+	if (!EntityIsValid(disp))
 	{
 		if (!isDefender)
 		{
@@ -126,26 +149,10 @@ this.GetEngineerCellsNeeded = function()
 		return needed;
 	}
 
-	if (this.DispenserStatus.MaxHealth > 0 &&
-		this.DispenserStatus.Health < this.DispenserStatus.MaxHealth)
+	dispNeeded = this.GetBuildableCellsNeeded(disp);
+	if (dispNeeded > needed)
 	{
-		repair = (this.DispenserStatus.MaxHealth + 4 - this.DispenserStatus.Health) / 5;
-		if (repair > needed)
-		{
-			needed = repair;
-		}
-	}
-
-	// Stockpile for the next sentry/dispenser upgrade once both exist.
-	if (this.SentryStatus.Level > 0 && this.SentryStatus.Level < 3 &&
-		needed < this.UpgradeCells)
-	{
-		needed = this.UpgradeCells;
-	}
-	if (this.DispenserStatus.Level > 0 && this.DispenserStatus.Level < 3 &&
-		needed < this.UpgradeCells)
-	{
-		needed = this.UpgradeCells;
+		needed = dispNeeded;
 	}
 
 	return needed;
@@ -400,9 +407,27 @@ this.GetPriority = function()
 						dryCount = tableCount(this.DryStations);
 					}
 
+					sentryEnt = Util.EngineerFindOwnBuildable(this.Bot, CLASS.SENTRY);
+					dispEnt = Util.EngineerFindOwnBuildable(this.Bot, CLASS.DISPENSER);
+					sentryInfo = "none";
+					dispInfo = "none";
+					if (EntityIsValid(sentryEnt))
+					{
+						sentryInfo = "L" + Util.EngineerGetLevel(sentryEnt) + " H" +
+									 Util.EngineerGetHealth(sentryEnt) + "/" +
+									 Util.EngineerGetMaxHealth(sentryEnt);
+					}
+					if (EntityIsValid(dispEnt))
+					{
+						dispInfo = "L" + Util.EngineerGetLevel(dispEnt) + " H" +
+								   Util.EngineerGetHealth(dispEnt) + "/" +
+								   Util.EngineerGetMaxHealth(dispEnt);
+					}
+
 					print("RESUPPLY[" + this.Bot.Name + "]: cells=" + this.GetCells() +
 						  " need=" + this.GetEngineerCellsNeeded() +
 						  " ammo=" + needAmmo + " hp=" + needHealth +
+						  " sentry=" + sentryInfo + " disp=" + dispInfo +
 						  " bag=" + bagCount + " drop=" + dropCount +
 						  " station=" + stationCount + " dry=" + dryCount +
 						  " prio=" + this.Priority + stationInfo);
@@ -412,12 +437,13 @@ this.GetPriority = function()
 					 GetTime() - this.LastDebug >= 5.0)
 			{
 				this.LastDebug = GetTime();
-				sentryOk = this.Bot.GetSentryStatus(this.SentryStatus);
-				dispOk = this.Bot.GetDispenserStatus(this.DispenserStatus);
+				sentryEnt = Util.EngineerFindOwnBuildable(this.Bot, CLASS.SENTRY);
+				dispEnt = Util.EngineerFindOwnBuildable(this.Bot, CLASS.DISPENSER);
 				print("RESUPPLY[" + this.Bot.Name + "]: no need cells=" + this.GetCells() +
 					  " need=" + this.GetEngineerCellsNeeded() +
 					  " defender=" + this.IsDefender() +
-					  " sentry=" + sentryOk + " disp=" + dispOk);
+					  " sentry=" + EntityIsValid(sentryEnt) +
+					  " disp=" + EntityIsValid(dispEnt));
 			}
 		}
 
