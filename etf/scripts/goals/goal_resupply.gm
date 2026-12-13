@@ -65,6 +65,17 @@ this.DebugPrint = function(msg)
 	}
 };
 
+this.IsDefender = function()
+{
+	if (!this.Bot.HasRole())
+	{
+		return true;
+	}
+
+	return this.Bot.HasRole(ROLE.DEFENDER, ROLE.DEFENDER1, ROLE.DEFENDER2,
+							ROLE.DEFENDER3, ROLE.DEFENSECAPTAIN);
+};
+
 this.GetEngineerCellsNeeded = function()
 {
 	if (this.Bot.GetClass() != CLASS.ENGINEER)
@@ -72,8 +83,17 @@ this.GetEngineerCellsNeeded = function()
 		return 0;
 	}
 
+	isDefender = this.IsDefender();
+
 	if (!this.Bot.GetSentryStatus(this.SentryStatus))
 	{
+		// The Engineer buildout is defender-only. Attacking engineers should
+		// not leave the fight to stockpile cells for a sentry they will not
+		// build.
+		if (!isDefender)
+		{
+			return 0;
+		}
 		return this.SentryCells;
 	}
 
@@ -86,6 +106,10 @@ this.GetEngineerCellsNeeded = function()
 
 	if (!this.Bot.GetDispenserStatus(this.DispenserStatus))
 	{
+		if (!isDefender)
+		{
+			return needed;
+		}
 		if (needed < this.DispenserCells)
 		{
 			return this.DispenserCells;
@@ -507,6 +531,11 @@ this.SupplyFromStation = function(timeout)
 {
 	ent = this.StationTarget.Entity;
 	id = GetGameIdFromEntity(ent);
+	if (!id)
+	{
+		this.DebugPrint("supply station has no game id");
+		return false;
+	}
 	start = GetTime();
 
 	this.DebugPrint("supplying ammo from station " + id +

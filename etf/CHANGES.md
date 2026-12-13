@@ -68,6 +68,8 @@ local changes relative to the legacy package:
     nothing (ETF `clientstats` gating), blocks static bags briefly and falls
     back to dropped player backpacks/ammo boxes.
   - Engineers treat cells below the next build or repair cost as an ammo need.
+    The build cost is defender-gated; repair cells are still fetched for an
+    attacking engineer with damaged buildings.
   - Friendly supply stations are ammo sources: any active station is eligible.
     Stations with stored ammo are preferred; dry stations are used only as a
     last resort while their pool regenerates. Stations that are building,
