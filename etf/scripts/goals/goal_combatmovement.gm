@@ -92,9 +92,8 @@ this.ShouldCombatMovement = function()
         return false;
     }
 
-    // Do not disturb interaction goals with dodge buttons.
     highGoal = this.Bot.GetHighLevelGoalName();
-    if (highGoal == "PickupItems")
+    if (highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems")
     {
         return false;
     }
@@ -146,7 +145,7 @@ this.CanMove = function()
     }
 
     highGoal = this.Bot.GetHighLevelGoalName();
-    if (highGoal == "FLAG" || highGoal == "PickupItems")
+    if (highGoal == "FLAG" || highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems")
     {
         return false;
     }
