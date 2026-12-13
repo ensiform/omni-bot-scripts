@@ -81,6 +81,14 @@ this.GetCells = function()
 
 this.FindOwnBuildable = function(classId)
 {
+    if (classId == CLASS.SENTRY)
+    {
+        return Util.EngineerGetOwnSentry(this.Bot);
+    }
+    if (classId == CLASS.DISPENSER)
+    {
+        return Util.EngineerGetOwnDispenser(this.Bot);
+    }
     return Util.EngineerFindOwnBuildable(this.Bot, classId);
 };
 

@@ -98,15 +98,31 @@ this.CheckBuildable = function(ent, isSentry)
 	score = 0;
 	if (reason == 1)
 	{
-		score = 0.92; // repair first
+		// Repairs first. Sentry wins ties over dispenser.
+		if (isSentry)
+		{
+			score = 0.94;
+		}
+		else
+		{
+			score = 0.93;
+		}
 	}
 	else if (reason == 2)
 	{
-		score = 0.89; // below buildout/new building
+		// Always upgrade the sentry before the dispenser.
+		if (isSentry)
+		{
+			score = 0.92;
+		}
+		else
+		{
+			score = 0.88;
+		}
 	}
 	else if (reason == 3)
 	{
-		score = 0.87; // refill is least urgent
+		score = 0.89; // sentry refill, below new construction
 	}
 
 	if (score > this.MaintScore)
@@ -131,8 +147,8 @@ this.GetPriority = function()
 			!this.Bot.HasEntityFlag(ENTFLAG.DEAD) &&
 			GetTime() >= this.NextRepairTime)
 		{
-			this.CheckBuildable(Util.EngineerFindOwnBuildable(this.Bot, CLASS.SENTRY), true);
-			this.CheckBuildable(Util.EngineerFindOwnBuildable(this.Bot, CLASS.DISPENSER), false);
+			this.CheckBuildable(Util.EngineerGetOwnSentry(this.Bot), true);
+			this.CheckBuildable(Util.EngineerGetOwnDispenser(this.Bot), false);
 
 			if (EntityIsValid(this.Target))
 			{
@@ -232,11 +248,10 @@ this.Update = function()
 		if (this.Bot.DistanceTo(pos) > 50.0)
 		{
 			this.ReleaseRepairState();
-			standPos = Util.EngineerGetStandPosition(this.Bot, pos, 40.0);
-			if (!Util.EngineerMoveTo(this, standPos, 16.0, 12.0) ||
-				this.Bot.DistanceTo(pos) > 50.0)
+			if (!Util.EngineerApproachBuildable(this, pos, 32.0, 45.0, 8.0))
 			{
-				this.DebugPrint("failed to reach buildable");
+				this.DebugPrint("failed to reach buildable, distance " +
+								ToInt(this.Bot.DistanceTo(pos)));
 				this.NextRepairTime = GetTime() + 5.0;
 				this.Finished();
 				return;
@@ -245,10 +260,31 @@ this.Update = function()
 
 		if (!this.Repairing)
 		{
-			aimPos = pos + Vector3(0, 0, 24);
-			this.AddWeaponRequest(Priority.Medium, WEAPON.SPANNER);
-			this.AddAimRequest(Priority.High, "position", aimPos);
-			sleep(0.4);
+			this.DebugPrint("maintaining reason=" + reason +
+							" dist=" + ToInt(this.Bot.DistanceTo(pos)) +
+							" weapon=" + this.Bot.GetCurrentWeapon());
+
+			aimPos = pos + Vector3(0, 0, 20);
+			this.AddWeaponRequest(Priority.VeryHigh, WEAPON.SPANNER);
+			this.AddAimRequest(Priority.VeryHigh, "position", aimPos);
+
+			for (i = 0; i < 25 && this.IsActive(); ++i)
+			{
+				if (this.Bot.GetCurrentWeapon() == WEAPON.SPANNER)
+				{
+					break;
+				}
+				sleep(0.1);
+			}
+
+			if (this.Bot.GetCurrentWeapon() != WEAPON.SPANNER)
+			{
+				this.DebugPrint("could not switch to spanner for maintenance");
+				this.NextRepairTime = GetTime() + 5.0;
+				this.Finished();
+				return;
+			}
+
 			this.Repairing = true;
 			this.RepairStart = GetTime();
 		}
@@ -274,3 +310,5 @@ this.Exit = function()
 	this.CurrentReason = 0;
 	this.Target = null;
 };
+
+

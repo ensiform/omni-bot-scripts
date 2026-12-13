@@ -288,6 +288,41 @@ Util.EngineerFindOwnBuildable = function(bot, classId)
 	return null;
 };
 
+Util.EngineerGetOwnSentry = function(bot)
+{
+	ent = this.EngineerFindOwnBuildable(bot, CLASS.SENTRY);
+	if (EntityIsValid(ent))
+	{
+		return ent;
+	}
+
+	// Fall back to the buildable-status cache if sensory lookup fails.
+	status = table();
+	if (bot.GetSentryStatus(status) && EntityIsValid(status.Entity))
+	{
+		return status.Entity;
+	}
+
+	return null;
+};
+
+Util.EngineerGetOwnDispenser = function(bot)
+{
+	ent = this.EngineerFindOwnBuildable(bot, CLASS.DISPENSER);
+	if (EntityIsValid(ent))
+	{
+		return ent;
+	}
+
+	status = table();
+	if (bot.GetDispenserStatus(status) && EntityIsValid(status.Entity))
+	{
+		return status.Entity;
+	}
+
+	return null;
+};
+
 Util.EngineerGetStatInt = function(ent, name)
 {
 	value = GetEntityStat(ent, name);
@@ -430,6 +465,68 @@ Util.EngineerGetStandPosition = function(bot, targetPos, distance)
 		return wp.position;
 	}
 	return stand;
+};
+
+Util.EngineerGetApproachPosition = function(bot, targetPos, distance)
+{
+	myPos = bot.GetPosition();
+	diff = myPos - targetPos;
+	diff = Vector3(diff.x, diff.y, 0);
+	dist = diff.Length();
+	if (dist < 1.0)
+	{
+		return targetPos;
+	}
+
+	return targetPos + diff * (distance / dist);
+};
+
+Util.EngineerApproachBuildable = function(goal, targetPos, standDistance, range, timeout)
+{
+	if (goal.Bot.DistanceTo(targetPos) <= range)
+	{
+		return true;
+	}
+
+	// Prefer the closest waypoint to the building itself. This lands on the
+	// building's platform/deck; a point offset toward the bot can be below the
+	// deck and send the path back to the flag.
+	wpTried = false;
+	wp = Wp.GetClosestWaypoint(targetPos);
+	if (wp && DistanceBetween(wp.position, targetPos) <= 120.0)
+	{
+		wpTried = true;
+		if (this.EngineerMoveTo(goal, wp.position, 24.0, timeout) &&
+			goal.Bot.DistanceTo(targetPos) <= range)
+		{
+			return true;
+		}
+	}
+
+	if (!wpTried)
+	{
+		stand = this.EngineerGetApproachPosition(goal.Bot, targetPos, standDistance);
+		if (this.EngineerMoveTo(goal, stand, 16.0, timeout) &&
+			goal.Bot.DistanceTo(targetPos) <= range)
+		{
+			return true;
+		}
+	}
+
+	// Direct short-range fallback. Useful when the waypoint graph has a bad
+	// connection around the solid building.
+	start = GetTime();
+	while (goal.IsActive() && GetTime() - start < 8.0)
+	{
+		if (goal.Bot.DistanceTo(targetPos) <= range)
+		{
+			return true;
+		}
+		goal.Bot.MoveTowards(targetPos, range);
+		sleep(0.2);
+	}
+
+	return goal.Bot.DistanceTo(targetPos) <= range;
 };
 
 Util.EngineerMoveTo = function(goal, pos, radius, timeout)

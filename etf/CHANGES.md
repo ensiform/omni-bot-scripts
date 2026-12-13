@@ -50,11 +50,16 @@ local changes relative to the legacy package:
 - `scripts/goals/goal_engineer_maintain.gm`
   - New maintenance goal split out of the buildout.
   - Repairs a damaged own sentry or dispenser with the spanner.
-  - Upgrades sentry/dispenser levels to 3 when the engineer has the 130 cells.
+  - Upgrades the sentry before the dispenser; sentry repairs also outrank both.
   - Refills sentry shells when the sentry is full health/level 3 and the
     engineer has spare shells.
   - Yields to resupply when the engineer cannot pay the ETF cell repair or
     upgrade cost.
+  - Uses the closest waypoint to the building, then a direct approach fallback,
+    instead of offsetting the stand point toward the bot (which could send it
+    back toward the flag).
+  - Forces the spanner with a VeryHigh weapon/aim request and waits for the
+    switch before attacking.
 - `scripts/goals/goal_engineer_rotate.gm`
   - Rotates a finished sentry toward the enemy flag using ETF's
     `special` -> `build rotate <angle> <id>` path.
@@ -88,8 +93,10 @@ local changes relative to the legacy package:
     the 10-second station regen tick.
   - Other friendly stations expose level and stored ammo through
     `GetEntityStat(ent, "level"/"cells"/"shells"/"nails"/"rockets"/"armor")`.
-  - Station lookup uses `GetAllType` plus an explicit team check instead of
-    depending on the sensory ally filter.
+  - Station lookup uses `GetAllType` plus an explicit team check, with
+    `GetAllAlly` and own-dispenser fallbacks.
+  - Own sentry/dispenser lookup falls back to the buildable-status entity when
+    sensory lookup does not find it.
   - Temporary engineer diagnostics print cell need, sentry/dispenser status,
     bag/dropped counts, and station level/ammo every 5 seconds.
 - `scripts/etf_utilities.gm`
@@ -119,6 +126,8 @@ script repo:
   through map goals instead.
 - ETF entity flags now expose `LEVEL2`/`LEVEL3` for supply stations as well as
   sentries.
+- Added `ATan2`/`atan2` math bindings; `goal_engineer_rotate` previously called
+  an unbound `atan2` and raised a script error.
 - `GetEntityStat` supports sentry/supply-station `level`, `health`,
   `maxhealth`, `yaw`, and station ammo pools (`shells`, `nails`, `rockets`,
   `cells`, `armor`, `grenades`), so scripts can inspect other friendly
