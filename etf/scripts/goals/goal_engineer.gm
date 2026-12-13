@@ -199,6 +199,13 @@ this.GetBuildSpots = function()
     sentryStand = sentryWp.position;
     sentrySpot = sentryStand - dir * 50.0;
 
+    // Sanity guard: a snapped waypoint should still be near our base. This
+    // catches bad direction math or a wildly wrong nearest waypoint.
+    if (DistanceBetween(ownPos, sentryStand) > 600.0)
+    {
+        return null;
+    }
+
     // Dispenser: stand on the base side of the spot and face it.
     dispStandCand = ownPos + dir * 80.0;
     dispWp = Wp.GetClosestWaypoint(dispStandCand);
@@ -208,6 +215,11 @@ this.GetBuildSpots = function()
     }
     dispStand = dispWp.position;
     dispSpot = dispStand + dir * 50.0;
+
+    if (DistanceBetween(ownPos, dispStand) > 400.0)
+    {
+        return null;
+    }
 
     this.BuildSpots =
     {
