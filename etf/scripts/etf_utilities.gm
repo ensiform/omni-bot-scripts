@@ -329,7 +329,7 @@ Util.EngineerGetStandPosition = function(bot, targetPos, distance)
 
 	stand = targetPos + diff * (distance / dist);
 	wp = Wp.GetClosestWaypoint(stand);
-	if (wp)
+	if (wp && DistanceBetween(wp.position, targetPos) <= 70.0)
 	{
 		return wp.position;
 	}
