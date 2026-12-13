@@ -28,7 +28,7 @@ this.AmmoDesire = 0.7;
 this.SentryCells = 130;
 this.DispenserCells = 100;
 
-this.GoalWait = 12.0;
+this.GoalWait = 15.0;
 this.NoGiveWait = 4.0;
 this.DroppedWait = 4.0;
 this.RepathDistance = 96.0;
