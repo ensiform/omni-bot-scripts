@@ -120,6 +120,12 @@ this.Update = function()
 {
 	while (this.IsActive())
 	{
+		if (this.Bot.HasEntityFlag(ENTFLAG.DEAD))
+		{
+			this.Finished();
+			return;
+		}
+
 		if (!EntityIsValid(this.Target))
 		{
 			this.Finished();

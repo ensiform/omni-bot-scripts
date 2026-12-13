@@ -574,6 +574,12 @@ this.Update = function()
 {
 	while (this.IsActive())
 	{
+		if (this.Bot.HasEntityFlag(ENTFLAG.DEAD))
+		{
+			this.Finished();
+			return;
+		}
+
 		if (!this.NeedsResupply())
 		{
 			this.DebugPrint("resupplied");
