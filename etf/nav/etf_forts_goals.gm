@@ -1,0 +1,284 @@
+global _MG = 
+{
+	FLAG_blueflag = 
+	{
+		CreateOnLoad = 0,
+		GoalType = "Flag",
+		Position = Vec3(3525.000, 388.000, -352.000),
+		TeamAvailability = 4,
+	},
+	FLAG_redflag = 
+	{
+		CreateOnLoad = 0,
+		GoalType = "Flag",
+		Position = Vec3(-3512.000, -452.000, -352.000),
+		TeamAvailability = 2,
+	},
+	SNIPE_195 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.986, 0.168, -0.019),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-1048.519, -354.646, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_196 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-0.988, -0.155, -0.025),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(1064.875, 275.379, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_197 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-0.991, -0.077, -0.107),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(867.190, 189.763, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_198 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-0.981, 0.172, -0.089),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(884.878, -252.758, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_216 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-0.961, -0.277, -0.009),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(1043.335, 327.892, 64.126),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_217 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-0.947, 0.312, 0.080),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(1031.430, -384.218, 64.126),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_218 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.964, 0.262, 0.054),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-1024.191, -381.453, 64.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_219 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.942, -0.327, 0.080),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-1013.151, 318.943, 64.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_236 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.991, -0.131, -0.027),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-877.542, 182.045, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_237 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.992, 0.128, -0.009),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-884.239, -249.738, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_238 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.999, 0.039, -0.009),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-872.595, -126.796, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_239 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(0.999, -0.028, -0.045),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(-882.943, 65.151, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 4,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_240 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-1.000, -0.002, -0.027),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(898.561, -128.709, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	SNIPE_241 = 
+	{
+		AimVectors = 
+		{
+			[0] = Vec3(-1.000, -0.029, 0.009),
+		},
+		DisableCM = 0,
+		GoalType = "Snipe",
+		MaxCampTime = 20,
+		MinCampTime = 10,
+		Position = Vec3(899.526, 70.478, 232.125),
+		Radius = 100,
+		Stance = "stand",
+		TeamAvailability = 2,
+		Weapons = 
+		{
+			[13] = 1,
+		},
+	},
+	Version = 1,
+};

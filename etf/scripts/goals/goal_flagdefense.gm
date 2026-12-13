@@ -1,0 +1,296 @@
+// Defensive flag behavior.
+//
+// In classic CTF the owning team cannot take its own flag, so defenders can
+// simply go to the flag and hold there. No anti-touch detours are needed.
+//
+// This goal is role-gated: it only runs for defenders on maps that provide
+// role data. Generic role assignment for maps without Map.Roles can be added
+// later.
+
+this.Name = "FlagDefense";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+
+// Own-flag goals are often marked available to the attacking team only.
+this.AutoFinishOnUnAvailable = false;
+
+this.Debug = true;
+
+this.FLAG_NOT_A_FLAG = 0;
+this.FLAG_AT_BASE = 1;
+this.FLAG_DROPPED = 2;
+this.FLAG_CARRIED = 3;
+this.FLAG_UNAVAILABLE = 4;
+
+// Within this distance the bot considers itself "at the flag" and holds.
+this.GuardRadius = 120.0;
+
+// Repath if the flag has moved this far since the last path request.
+this.GuardRepathDistance = 64.0;
+
+// Chase behavior for an enemy flag carrier.
+this.ChaseDirectRadius = 150.0;
+this.ChaseRepathDistance = 128.0;
+this.ChaseTimeout = 25.0;
+
+this.FlagGoal = null;
+this.LastGuardPos = null;
+this.ChaseTarget = null;
+this.ChaseStartTime = null;
+this.NextChaseTime = 0;
+this.DebugGoalState = null;
+
+this.DebugPrint = function(msg)
+{
+    if (this.Debug)
+    {
+        print("FLAGDEF[" + this.Bot.Name + "]: " + msg);
+    }
+};
+
+this.IsDefender = function()
+{
+    if (!this.Bot.HasRole())
+    {
+        return false;
+    }
+
+    return this.Bot.HasRole(ROLE.DEFENDER, ROLE.DEFENDER1, ROLE.DEFENDER2,
+                            ROLE.DEFENDER3, ROLE.DEFENSECAPTAIN);
+};
+
+this.GetOwnFlag = function()
+{
+    teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
+    if (!teamName)
+    {
+        return null;
+    }
+
+    // GetGoals(0, ...) ignores team availability, which is important because
+    // the owning team usually cannot pick up its own flag.
+    goals = Util.GoalTable("FLAG_.*");
+    foreach (name and goal in goals)
+    {
+        goalName = goal.GetName().Lower(0);
+        if (goalName.Find(teamName) != -1)
+        {
+            return goal;
+        }
+    }
+
+    return GetGoal("FLAG_" + teamName + "flag");
+};
+
+this.GetPriority = function()
+{
+    for (;;)
+    {
+        this.Priority = 0;
+
+        if (this.IsDefender())
+        {
+            flag = this.GetOwnFlag();
+            if (flag)
+            {
+                this.FlagGoal = flag;
+                state = flag.GoalState;
+
+                if (state == this.FLAG_CARRIED)
+                {
+                    owner = flag.GetOwner();
+                    if (EntityIsValid(owner) && !this.Bot.IsAllied(owner))
+                    {
+                        if (GetTime() >= this.NextChaseTime)
+                        {
+                            this.Priority = 1.2;
+                        }
+                    }
+                    else
+                    {
+                        this.ChaseStartTime = null;
+                    }
+                }
+                else if (state == this.FLAG_DROPPED)
+                {
+                    this.ChaseStartTime = null;
+                    this.Priority = 1.1;
+                }
+                else if (state == this.FLAG_AT_BASE)
+                {
+                    this.ChaseStartTime = null;
+                    this.Priority = 0.6;
+                }
+            }
+            else
+            {
+                this.FlagGoal = null;
+            }
+        }
+
+        sleep(0.5);
+    }
+};
+
+this.UpdateChaseCarrier = function(owner)
+{
+    ownerPos = GetEntPosition(owner);
+    if (!ownerPos)
+    {
+        return;
+    }
+
+    if (!this.ChaseStartTime)
+    {
+        this.ChaseStartTime = GetTime();
+    }
+
+    if (GetTime() - this.ChaseStartTime > this.ChaseTimeout)
+    {
+        this.DebugPrint("chase timeout");
+        this.ChaseStartTime = null;
+        this.ChaseTarget = null;
+        this.NextChaseTime = GetTime() + 3.0;
+        this.Finished();
+        return;
+    }
+
+    if (this.Bot.IsStuck(1.0))
+    {
+        this.DebugPrint("stuck while chasing carrier, giving up for now");
+        this.Bot.ResetStuckTime();
+        this.Stop();
+        this.ChaseStartTime = null;
+        this.ChaseTarget = null;
+        this.NextChaseTime = GetTime() + 2.0;
+        this.Finished();
+        return;
+    }
+
+    dist = this.Bot.DistanceTo(ownerPos);
+    chaseLos = this.Bot.HasLineOfSightTo(ownerPos, owner);
+
+    if (dist > this.ChaseDirectRadius || !chaseLos)
+    {
+        if (!this.ChaseTarget || DistanceBetween(this.ChaseTarget, ownerPos) > this.ChaseRepathDistance)
+        {
+            this.ChaseTarget = ownerPos;
+            this.DebugPrint("chasing carrier, pathing dist=" + dist);
+            if (!this.GotoAsync(ownerPos))
+            {
+                this.ChaseStartTime = null;
+                this.ChaseTarget = null;
+                this.NextChaseTime = GetTime() + 2.0;
+                this.Finished();
+                return;
+            }
+        }
+    }
+    else
+    {
+        this.Stop();
+        this.Bot.MoveTowards(ownerPos);
+    }
+
+    // Let AttackTarget handle aiming at the carrier.
+    this.ReleaseAimRequest();
+};
+
+this.UpdateGuardFlag = function(flag, flagPos, state)
+{
+    dist = this.Bot.DistanceTo(flagPos);
+
+    if (dist > this.GuardRadius)
+    {
+        // Path to the flag. This is the important part: the old version used
+        // MoveTowards() here and defenders walked into walls/windows.
+        if (!this.LastGuardPos || DistanceBetween(this.LastGuardPos, flagPos) > this.GuardRepathDistance)
+        {
+            this.LastGuardPos = flagPos;
+            this.DebugPrint("pathing to " + flag.GetName() + " state=" + state + " dist=" + dist);
+            this.GotoAsync(flagPos);
+        }
+        this.ReleaseAimRequest();
+        return;
+    }
+
+    // At the flag: stop and hold. The owning team cannot take its own flag in
+    // classic CTF, so standing on/near it is fine.
+    this.Stop();
+    this.LastGuardPos = null;
+    this.Bot.MoveTowards(flagPos, this.GuardRadius * 0.5);
+    this.AddAimRequest(Priority.Low, "position", flagPos);
+};
+
+this.Update = function()
+{
+    flag = this.FlagGoal;
+    if (!flag)
+    {
+        this.Finished();
+        return;
+    }
+
+    this.MapGoal = flag;
+    this.LastGuardPos = null;
+    this.ChaseTarget = null;
+
+    while (this.IsActive())
+    {
+        if (!this.IsDefender())
+        {
+            this.DebugPrint("no longer a defender");
+            this.Finished();
+            return;
+        }
+
+        state = flag.GoalState;
+        if (state != this.DebugGoalState)
+        {
+            this.DebugGoalState = state;
+            this.DebugPrint("state=" + state + " flag=" + flag.GetName());
+        }
+
+        if (state != this.FLAG_CARRIED)
+        {
+            this.ChaseStartTime = null;
+        }
+
+        if (state == this.FLAG_CARRIED)
+        {
+            owner = flag.GetOwner();
+            if (!EntityIsValid(owner) || this.Bot.IsAllied(owner))
+            {
+                this.DebugPrint("flag no longer enemy-carried");
+                this.Finished();
+                return;
+            }
+
+            this.LastGuardPos = null;
+            this.UpdateChaseCarrier(owner);
+        }
+        else if (state == this.FLAG_DROPPED || state == this.FLAG_AT_BASE)
+        {
+            this.UpdateGuardFlag(flag, flag.GetPosition(), state);
+        }
+        else
+        {
+            this.DebugPrint("flag state " + state + " not guardable");
+            this.Finished();
+            return;
+        }
+
+        sleep(0.25);
+    }
+};
+
+this.Exit = function()
+{
+    this.ReleaseAimRequest();
+    this.Stop();
+    this.FlagGoal = null;
+    this.MapGoal = null;
+    this.LastGuardPos = null;
+    this.ChaseTarget = null;
+    this.ChaseStartTime = null;
+};

@@ -1,0 +1,152 @@
+// Generic offhand-grenade goal.
+//
+// The game interface implements the cgame-style prime/hold/release timing:
+//  - press/hold starts the prime,
+//  - release queues the throw at max(now, prime + 750ms),
+//  - holding too long auto-throws at prime + 3940ms.
+//
+// This goal only decides when to throw and for how long to cook. It leaves the
+// minimum cook, cooldown, ammo checks and tgren command to the interface.
+
+this.Name = "Grenade";
+this.Parent = "LowLevel";
+this.SkipGetPriorityWhenActive = true;
+
+this.Debug = true;
+
+this.MinRange = 200.0;
+this.MaxRange = 800.0;
+this.ThrowCooldown = 8.0;
+
+// ETF throws at 650 forward plus 150 up; Q3F_GRENADE_PRIME_TIME is 4000ms.
+this.ThrowSpeed = 650.0;
+this.FuseTime = 4.0;
+this.MinCook = 0.75;
+this.MaxCook = 3.25;
+
+this.NextThrowTime = 0;
+
+this.DebugPrint = function(msg)
+{
+    if (this.Debug)
+    {
+        print("GRENADE[" + this.Bot.Name + "]: " + msg);
+    }
+};
+
+this.GetGrenadeSlot = function()
+{
+    if (this.Bot.GetGrenadeAmmo(1) > 0) { return 1; }
+    if (this.Bot.GetGrenadeAmmo(2) > 0) { return 2; }
+    return 0;
+};
+
+this.GetPriority = function()
+{
+    for (;;)
+    {
+        this.Priority = 0;
+
+        if (GetTime() >= this.NextThrowTime && !this.Bot.HasEntityFlag(ENTFLAG.DEAD))
+        {
+            target = this.Bot.GetTarget();
+            if (target)
+            {
+                ti = this.Bot.GetTargetInfo(target);
+                if (ti &&
+                    ti.Class >= CLASS.SCOUT &&
+                    ti.Class <= CLASS.CIVILIAN)
+                {
+                    dist = ti.Distance;
+                    if (dist >= this.MinRange &&
+                        dist <= this.MaxRange &&
+                        this.GetGrenadeSlot() &&
+                        this.Bot.HasLineOfSightTo(ti.Position, target))
+                    {
+                        this.Priority = 0.2;
+                    }
+                }
+            }
+        }
+
+        sleep(0.5);
+    }
+};
+
+this.Update = function()
+{
+    target = this.Bot.GetTarget();
+    if (!target)
+    {
+        this.Finished();
+        return;
+    }
+
+    ti = this.Bot.GetTargetInfo(target);
+    if (!ti || ti.Class < CLASS.SCOUT || ti.Class > CLASS.CIVILIAN)
+    {
+        this.Finished();
+        return;
+    }
+
+    dist = ti.Distance;
+    if (dist < this.MinRange || dist > this.MaxRange)
+    {
+        this.Finished();
+        return;
+    }
+
+    slot = this.GetGrenadeSlot();
+    if (!slot)
+    {
+        this.Finished();
+        return;
+    }
+
+    // Cook so the 4s fuse runs out shortly after the grenade reaches the target.
+    // The server's throw has a fixed forward speed plus an upward component, so
+    // this is an approximation, not a full ballistic solution.
+    flight = dist / this.ThrowSpeed;
+    cook = this.FuseTime - flight - 0.35;
+    if (cook < this.MinCook) { cook = this.MinCook; }
+    if (cook > this.MaxCook) { cook = this.MaxCook; }
+
+    // Lead the target. Do not add extra height: the ETF throw itself adds the
+    // upward velocity component, so aiming above the target made the view (and
+    // the visible gun) point at the sky and overshoot the arc.
+    aimPos = ti.Position + ti.Velocity * flight;
+    aim = aimPos;
+
+    btn = BTN.GREN1;
+    if (slot == 2) { btn = BTN.GREN2; }
+    this.Bot.HoldButton(btn, cook);
+
+    // Keep normal combat aim while cooking; only take over aiming for the last
+    // half second so the throw is aimed along the arc at release time.
+    preAim = cook - 0.5;
+    if (preAim > 0.0)
+    {
+        sleep(preAim);
+    }
+    this.AddAimRequest(Priority.High, "position", aim);
+    if (cook < 0.5)
+    {
+        sleep(cook);
+    }
+    else
+    {
+        sleep(0.5);
+    }
+
+    this.DebugPrint("slot=" + slot + " dist=" + dist + " cook=" + cook);
+
+    this.NextThrowTime = GetTime() + this.ThrowCooldown;
+    this.ReleaseAimRequest();
+    this.Finished();
+};
+
+this.Exit = function()
+{
+    this.ReleaseAimRequest();
+    this.Bot.ReleaseButton(BTN.GREN1, BTN.GREN2);
+};

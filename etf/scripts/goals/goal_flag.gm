@@ -1,0 +1,405 @@
+// This script captures a flag (or another carryable goalitem) and carries it
+// to the matching CAPPOINT goal.
+//
+// ETF flags are func_goalitem entities; their mapdata state is polled by
+// MapGoal when GoalStateFunction is set to InternalGoalState.FlagState
+// (see mapgoals/mapgoal_flag.gm). That gives us the carrier via GetOwner()
+// without relying on the ET-style IsCarryingFlag()/IsItemGrabbable() helpers.
+//
+// FlagState values (S_FLAG_*):
+//   0 = not a flag, 1 = at base, 2 = dropped, 3 = carried, 4 = unavailable, 5 = unknown
+//
+// NOTE: ETF drops flags into the ACTIVE state and auto-returns them after the
+// map timer. Defenders should guard a dropped flag; they must not pick up their
+// own flag and carry it around. Defense/guard behavior belongs in a separate
+// role goal, not in this capture goal.
+
+this.Name = "FLAG";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+
+// Phase 0 diagnostic output. Set to false once the flag path is verified.
+this.Debug = true;
+
+this.GETTING_FLAG = 1;
+this.CARRYING_TO_CAP = 2;
+
+this.FLAG_NOT_A_FLAG = 0;
+this.FLAG_AT_BASE = 1;
+this.FLAG_DROPPED = 2;
+this.FLAG_CARRIED = 3;
+this.FLAG_UNAVAILABLE = 4;
+this.FLAG_UNKNOWN = 5;
+
+this.FlagGoal = null;
+this.DebugGoalName = null;
+this.DebugGoalState = null;
+this.DebugNoFlag = false;
+this.LastPathPos = null;
+
+this.IsAttackerRole = function()
+{
+    // On maps with roles, only offensive roles should chase the enemy flag.
+    // Maps without role data keep the old behavior (everyone may attack).
+    if (!this.Bot.HasRole())
+    {
+        return true;
+    }
+
+    return this.Bot.HasRole(ROLE.ATTACKER, ROLE.ROAMER, ROLE.ATTACKER1, ROLE.ATTACKER2,
+                            ROLE.ATTACKER3, ROLE.ESCORT, ROLE.INFILTRATOR);
+};
+
+this.FlagStateName = function(state)
+{
+    if (state == this.FLAG_AT_BASE) { return "at_base"; }
+    if (state == this.FLAG_DROPPED) { return "dropped"; }
+    if (state == this.FLAG_CARRIED) { return "carried"; }
+    if (state == this.FLAG_UNAVAILABLE) { return "unavailable"; }
+    if (state == this.FLAG_NOT_A_FLAG) { return "not_a_flag"; }
+    return "unknown(" + state + ")";
+};
+
+this.DebugPrint = function(msg)
+{
+    if (this.Debug)
+    {
+        print("FLAG[" + this.Bot.Name + "]: " + msg);
+    }
+};
+
+this.GetCarrier = function(goal)
+{
+    if (!goal) { return null; }
+
+    // MapGoal.GetOwner() is populated by GoalStateFunction; GetEntOwner() reads
+    // the goalitem's s.otherEntityNum directly. Use both so pickup detection is
+    // not dependent on the map-goal state update order.
+    owner = goal.GetOwner();
+    if (!EntityIsValid(owner))
+    {
+        owner = GetEntOwner(goal.GetEntity());
+    }
+    return owner;
+};
+
+this.IsCarriedByBot = function(goal)
+{
+    if (!goal) { return false; }
+
+    owner = this.GetCarrier(goal);
+    return EntityIsValid(owner) &&
+           owner == this.Bot.GetGameEntity();
+};
+
+this.CanTakeFlag = function(goal)
+{
+    if (!goal) { return false; }
+
+    state = goal.GoalState;
+    if (state != this.FLAG_AT_BASE && state != this.FLAG_DROPPED)
+    {
+        return false;
+    }
+
+    // If someone is carrying it, it is not takeable even if the goal state
+    // update is one frame behind.
+    return !EntityIsValid(this.GetCarrier(goal));
+};
+
+this.FindBestFlagGoal = function()
+{
+    if (!this.QueryGoals(Util.QueryTable, 0xbdeaa8d7 /* FLAG */))
+    {
+        if (this.Debug && !this.DebugNoFlag)
+        {
+            this.DebugNoFlag = true;
+            this.DebugPrint("no FLAG goals");
+        }
+        return null;
+    }
+
+    this.DebugNoFlag = false;
+
+    carriedGoal = null;
+    takeGoal = null;
+
+    foreach (goal in Util.QueryTable)
+    {
+        if (this.IsCarriedByBot(goal))
+        {
+            carriedGoal = goal;
+            break;
+        }
+
+        if (!takeGoal && this.CanTakeFlag(goal))
+        {
+            takeGoal = goal;
+        }
+    }
+
+    if (carriedGoal)
+    {
+        return carriedGoal;
+    }
+    return takeGoal;
+};
+
+this.FindCapPoint = function()
+{
+    if (!this.FlagGoal)
+    {
+        return false;
+    }
+
+    // Prefer the natural name pairing: FLAG_blueflag -> CAPPOINT_blueflag.
+    flagName = this.FlagGoal.GetName();
+    if (flagName.Length() > 5 && flagName.Left(5) == "FLAG_")
+    {
+        capName = "CAPPOINT_" + flagName.Right(flagName.Length() - 5);
+        cap = GetGoal(capName);
+        if (cap &&
+            cap.IsAvailable(this.Bot.GetTeam()) &&
+            cap.GetGoalPriority(this.Bot) > 0)
+        {
+            this.MapGoal = cap;
+            return true;
+        }
+    }
+
+    // Map scripts can provide an explicit mapping via Util.CappointForFlag().
+    if (this.Bot.CappointGoal && this.Bot.CappointGoal.IsAvailable(this.Bot.GetTeam()))
+    {
+        this.MapGoal = this.Bot.CappointGoal;
+        return true;
+    }
+
+    if (!this.QueryGoals(Util.QueryTable, 0xc9326a43 /* CAPPOINT */))
+    {
+        return false;
+    }
+
+    foreach (goal in Util.QueryTable)
+    {
+        if (goal.GetGoalPriority(this.Bot) > 0)
+        {
+            this.MapGoal = goal;
+            return true;
+        }
+    }
+
+    return false;
+};
+
+this.GetPriority = function()
+{
+    for (;;)
+    {
+        this.Priority = 0;
+
+        // If we were carrying a flag when this goal was interrupted, keep using
+        // that flag goal so a preemption does not make us forget the flag.
+        carrying = this.FlagGoal && this.IsCarriedByBot(this.FlagGoal);
+        if (!carrying && !this.IsAttackerRole())
+        {
+            this.FlagGoal = null;
+            sleep(2);
+            continue;
+        }
+
+        if (carrying)
+        {
+            goal = this.FlagGoal;
+        }
+        else
+        {
+            goal = this.FindBestFlagGoal();
+        }
+
+        if (goal)
+        {
+            this.FlagGoal = goal;
+
+            if (this.Debug &&
+                (this.DebugGoalName != goal.GetName() ||
+                 this.DebugGoalState != goal.GoalState))
+            {
+                this.DebugGoalName = goal.GetName();
+                this.DebugGoalState = goal.GoalState;
+
+                ownerName = "none";
+                carrier = this.GetCarrier(goal);
+                if (EntityIsValid(carrier))
+                {
+                    ownerName = GetEntName(carrier);
+                }
+
+                this.DebugPrint("candidate " + goal.GetName() +
+                                " state=" + this.FlagStateName(goal.GoalState) +
+                                " owner=" + ownerName);
+            }
+
+            if (this.IsCarriedByBot(goal))
+            {
+                if (this.FindCapPoint())
+                {
+                    this.GoalState = this.CARRYING_TO_CAP;
+                    this.Priority = 1.0;
+                }
+            }
+            else
+            {
+                this.MapGoal = goal;
+                this.GoalState = this.GETTING_FLAG;
+                this.Priority = goal.GetGoalPriority(this.Bot);
+            }
+        }
+
+        sleep(2);
+    }
+};
+
+this.Enter = this.MarkInProgress;
+
+this.Exit = function()
+{
+    this.GoalState = null;
+
+    if (!this.IsCarriedByBot(this.FlagGoal))
+    {
+        this.FlagGoal = null;
+    }
+
+    this.DebugGoalName = null;
+    this.DebugGoalState = null;
+    this.MapGoal = null;
+};
+
+this.Update = function()
+{
+    if (!this.FlagGoal || !this.MapGoal)
+    {
+        this.Finished();
+        return;
+    }
+
+    // If role data changed while we were active, stop chasing unless we are
+    // already carrying the flag.
+    if (!this.IsCarriedByBot(this.FlagGoal) && !this.IsAttackerRole())
+    {
+        this.Finished();
+        return;
+    }
+
+    // We can enter this state already carrying the flag (for example, after a
+    // higher-priority goal interrupted us). Select the cap point before issuing
+    // the first path, otherwise we would briefly path back to the flag.
+    if (this.GoalState == this.GETTING_FLAG && this.IsCarriedByBot(this.FlagGoal))
+    {
+        this.GoalState = this.CARRYING_TO_CAP;
+        if (!this.FindCapPoint())
+        {
+            this.DebugPrint("picked up " + this.FlagGoal.GetName() + " but no cap point");
+            this.Finished();
+            return;
+        }
+
+        this.MarkInProgress(this.MapGoal);
+        this.DebugPrint("picked up " + this.FlagGoal.GetName() +
+                        " -> " + this.MapGoal.GetName());
+    }
+
+    this.DebugPrint("start " + this.FlagGoal.GetName() +
+                    " state=" + this.FlagStateName(this.FlagGoal.GoalState) +
+                    " dest=" + this.MapGoal.GetName());
+
+    Util.RouteTo(this);
+    if (!this.IsActive())
+    {
+        return;
+    }
+
+    this.LastPathPos = this.MapGoal.GetPosition();
+    startTime = GetTime();
+
+    while (this.IsActive())
+    {
+        state = this.FlagGoal.GoalState;
+
+        if (this.GoalState == this.GETTING_FLAG)
+        {
+            // A dropped flag can be picked up/moved while we are following the
+            // path. Repath instead of running to a stale location.
+            destPos = this.MapGoal.GetPosition();
+            if (this.LastPathPos && DistanceBetween(destPos, this.LastPathPos) > 128.0)
+            {
+                this.DebugPrint("flag moved, repathing");
+                this.Stop();
+                this.LastPathPos = destPos;
+                Util.RouteTo(this);
+                if (!this.IsActive())
+                {
+                    return;
+                }
+            }
+            else if (this.Bot.IsStuck(1.0))
+            {
+                this.DebugPrint("stuck while getting flag, repathing");
+                this.Bot.ResetStuckTime();
+                this.Stop();
+                this.LastPathPos = destPos;
+                Util.RouteTo(this);
+                if (!this.IsActive())
+                {
+                    return;
+                }
+            }
+
+            if (this.IsCarriedByBot(this.FlagGoal))
+            {
+                this.GoalState = this.CARRYING_TO_CAP;
+                if (!this.FindCapPoint())
+                {
+                    this.DebugPrint("picked up " + this.FlagGoal.GetName() + " but no cap point");
+                    this.Finished();
+                    return;
+                }
+
+                this.MarkInProgress(this.MapGoal);
+                this.DebugPrint("picked up " + this.FlagGoal.GetName() +
+                                " -> " + this.MapGoal.GetName());
+                Util.RouteTo(this);
+                if (!this.IsActive())
+                {
+                    return;
+                }
+            }
+            else if (!this.CanTakeFlag(this.FlagGoal))
+            {
+                this.DebugPrint("flag no longer takeable: " + this.FlagStateName(state));
+                this.Finished();
+                return;
+            }
+        }
+        else if (this.GoalState == this.CARRYING_TO_CAP)
+        {
+            if (!this.IsCarriedByBot(this.FlagGoal))
+            {
+                this.DebugPrint("no longer carrying flag: " + this.FlagStateName(state));
+                this.Finished();
+                return;
+            }
+        }
+
+        if (GetTime() - startTime > 180)
+        {
+            this.DebugPrint("timeout");
+            this.BlackboardDelay(5);
+            this.Finished();
+            return;
+        }
+
+        this.AddAimRequest(Priority.Low, "position", this.MapGoal.GetPosition());
+        yield();
+    }
+};

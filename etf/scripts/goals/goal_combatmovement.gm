@@ -1,0 +1,461 @@
+// Generic combat/engage layer.
+//
+// This goal handles the movement side of a fight:
+//  - approach targets that are outside the current weapon's useful range,
+//  - hold and dodge when in range,
+//  - back away when a long-range weapon is too close,
+//  - never override an objective path (flag route, guard spot, etc.).
+//
+// Aiming and firing are still handled by AttackTarget in C++. This goal only
+// adds the movement decisions that goal scripts otherwise never make.
+
+this.Name = "CombatMovement";
+this.Parent = "LowLevel";
+this.SkipGetPriorityWhenActive = true;
+
+this.LimitToTargetClass(CLASS.ANYPLAYER);
+
+this.Difficulty = 4;  // 0 - off, 1 - easy, 2 - medium, 3 - hard, 4 - random
+this.Debug = true;
+
+this.EngageRadius = 1200.0;
+this.RepathDistance = 128.0;
+this.RepathInterval = 1.0;
+this.UpdateInterval = 0.2;
+
+this.Initialize = function()
+{
+    if (this.Difficulty == 4 && !this.Bot.moveskill)
+    {
+        this.Bot.moveskill = RandInt(0, 3);
+    }
+    else if (!this.Bot.moveskill)
+    {
+        this.Bot.moveskill = this.Difficulty;
+    }
+
+    this.Bot.hadtarget = false;
+
+    // Preferred fighting distances for the current weapon. "max" is when we
+    // start approaching; "stop" is the distance we stop at when moving
+    // directly; "min" is when a long-range weapon wants to back off.
+    this.WeaponRanges = table();
+    this.WeaponRanges[WEAPON.AXE]             = { min = 0.0,   max = 70.0,  stop = 40.0 };
+    this.WeaponRanges[WEAPON.KNIFE]           = { min = 0.0,   max = 70.0,  stop = 40.0 };
+    this.WeaponRanges[WEAPON.SPANNER]         = { min = 0.0,   max = 70.0,  stop = 40.0 };
+    this.WeaponRanges[WEAPON.MEDKIT]          = { min = 0.0,   max = 70.0,  stop = 40.0 };
+    this.WeaponRanges[WEAPON.SHOTGUN]         = { min = 0.0,   max = 450.0, stop = 220.0 };
+    this.WeaponRanges[WEAPON.SUPERSHOTGUN]    = { min = 0.0,   max = 450.0, stop = 220.0 };
+    this.WeaponRanges[WEAPON.FLAMETHROWER]    = { min = 0.0,   max = 350.0, stop = 140.0 };
+    this.WeaponRanges[WEAPON.NAPALMCANNON]    = { min = 0.0,   max = 400.0, stop = 180.0 };
+    this.WeaponRanges[WEAPON.NAILGUN]         = { min = 80.0,  max = 800.0, stop = 350.0 };
+    this.WeaponRanges[WEAPON.SUPERNAILGUN]    = { min = 80.0,  max = 800.0, stop = 350.0 };
+    this.WeaponRanges[WEAPON.AUTORIFLE]       = { min = 0.0,   max = 900.0, stop = 450.0 };
+    this.WeaponRanges[WEAPON.ASSAULTCANNON]   = { min = 200.0, max = 1000.0, stop = 500.0 };
+    this.WeaponRanges[WEAPON.SNIPERRIFLE]     = { min = 300.0, max = 1500.0, stop = 700.0 };
+    this.WeaponRanges[WEAPON.RAILGUN]         = { min = 250.0, max = 1300.0, stop = 650.0 };
+    this.WeaponRanges[WEAPON.RPG]             = { min = 200.0, max = 900.0, stop = 450.0 };
+    this.WeaponRanges[WEAPON.GRENADELAUNCHER] = { min = 200.0, max = 900.0, stop = 450.0 };
+    this.WeaponRanges[WEAPON.PIPELAUNCHER]    = { min = 200.0, max = 900.0, stop = 450.0 };
+    this.WeaponRanges[WEAPON.TRANQGUN]        = { min = 0.0,   max = 600.0, stop = 300.0 };
+    this.DefaultRange = { min = 0.0, max = 700.0, stop = 350.0 };
+
+    if (!Map || !Map.Quiet)
+    {
+        print(this.Name, " Initialized");
+    }
+};
+
+this.DebugPrint = function(msg)
+{
+    if (this.Debug)
+    {
+        print("COMBAT[" + this.Bot.Name + "]: " + msg);
+    }
+};
+
+this.GetRange = function(weaponId)
+{
+    range = this.WeaponRanges[weaponId];
+    if (!range)
+    {
+        range = this.DefaultRange;
+    }
+    return range;
+};
+
+this.ShouldCombatMovement = function()
+{
+    // Do not disturb interaction goals with dodge buttons.
+    highGoal = this.Bot.GetHighLevelGoalName();
+    if (highGoal == "PickupItems")
+    {
+        return false;
+    }
+
+    if (!this.EntFlagCheck())
+    {
+        return false;
+    }
+
+    if (!this.WeaponCheck())
+    {
+        return false;
+    }
+
+    if (highGoal == "Sentry" || highGoal == "Dispenser" || highGoal == "Detpack")
+    {
+        return false;
+    }
+
+    return true;
+};
+
+this.WeaponCheck = function()
+{
+    w = this.Bot.GetCurrentWeapon();
+    if (w == WEAPON.ASSAULTCANNON || w == WEAPON.SNIPERRIFLE)
+    {
+        return false;
+    }
+    return true;
+};
+
+this.EntFlagCheck = function()
+{
+    if (this.Bot.HasAnyEntityFlag(ENTFLAG.ZOOMING, ENTFLAG.INWATER, ENTFLAG.ON_LADDER,
+                                  ENTFLAG.SNIPE_AIMING, ENTFLAG.AC_FIRING))
+    {
+        return false;
+    }
+    return true;
+};
+
+// The flag/capture goal owns movement while it is pathing. Do not fight it.
+this.CanMove = function()
+{
+    highGoal = this.Bot.GetHighLevelGoalName();
+    if (highGoal == "FLAG" || highGoal == "PickupItems")
+    {
+        return false;
+    }
+
+    if (this.Bot.IsFollowingPath() && !this.CombatPath)
+    {
+        return false;
+    }
+
+    return true;
+};
+
+this.Approach = function(ti, dist, los)
+{
+    // Direct movement only when close and visible. Otherwise use the path
+    // planner so we do not walk into walls like the old flag guard did.
+    if (dist > 300.0 || !los)
+    {
+        if (!this.CombatPath ||
+            !this.PathTarget ||
+            DistanceBetween(this.PathTarget, ti.Position) > this.RepathDistance ||
+            GetTime() >= this.NextPathTime)
+        {
+            this.PathTarget = ti.Position;
+            this.NextPathTime = GetTime() + this.RepathInterval;
+            this.CombatPath = true;
+            this.DebugPrint("approaching via path, dist=" + dist);
+            if (!this.GotoAsync(ti.Position))
+            {
+                this.CombatPath = false;
+                this.PathTarget = null;
+            }
+        }
+        return;
+    }
+
+    if (this.CombatPath)
+    {
+        this.Stop();
+        this.CombatPath = false;
+        this.PathTarget = null;
+    }
+
+    range = this.GetRange(this.Bot.GetCurrentWeapon());
+    this.Bot.MoveTowards(ti.Position, range.stop);
+};
+
+this.Hold = function(ti)
+{
+    if (this.CombatPath)
+    {
+        this.Stop();
+        this.CombatPath = false;
+        this.PathTarget = null;
+    }
+
+    this.Bot.MoveTowards(this.Bot.GetPosition());
+};
+
+this.BackOff = function(ti)
+{
+    if (this.CombatPath)
+    {
+        this.Stop();
+        this.CombatPath = false;
+        this.PathTarget = null;
+    }
+
+    diff = this.Bot.GetPosition() - ti.Position;
+    diff = Vector3(diff.x, diff.y, 0);
+    if (diff.Length() < 1.0)
+    {
+        return;
+    }
+
+    diff.Normalize();
+    dest = this.Bot.GetPosition() + diff * 220.0;
+    this.Bot.MoveTowards(dest);
+};
+
+this.GetPriority = function()
+{
+    for (;;)
+    {
+        this.Priority = 0;
+
+        if (!this.Bot.HasEntityFlag(ENTFLAG.DEAD) && this.Bot.HasTarget())
+        {
+            target = this.Bot.GetTarget();
+            ti = this.Bot.GetTargetInfo(target);
+            if (ti && ti.Distance <= this.EngageRadius)
+            {
+                this.Priority = 0.15;
+            }
+        }
+
+        sleep(0.25);
+    }
+};
+
+this.Update = function()
+{
+    this.PathTarget = null;
+    this.NextPathTime = 0;
+    this.CombatPath = false;
+    this.Bot.hadtarget = false;
+
+    while (this.IsActive())
+    {
+        if (this.Bot.HasEntityFlag(ENTFLAG.DEAD))
+        {
+            this.Finished();
+            return;
+        }
+
+        target = this.Bot.GetTarget();
+        if (!target)
+        {
+            this.Finished();
+            return;
+        }
+
+        ti = this.Bot.GetTargetInfo(target);
+        if (!ti || ti.Distance > this.EngageRadius * 1.2)
+        {
+            this.Finished();
+            return;
+        }
+
+        dist = ti.Distance;
+        los = this.Bot.HasLineOfSightTo(ti.Position, target);
+        range = this.GetRange(this.Bot.GetCurrentWeapon());
+
+        if (this.CanMove())
+        {
+            if (dist > range.max || (!los && dist > 150.0))
+            {
+                this.Approach(ti, dist, los);
+            }
+            else if (range.min > 0.0 && dist < range.min && los)
+            {
+                this.BackOff(ti);
+            }
+            else
+            {
+                this.Hold(ti);
+            }
+        }
+
+        // A combat-issued path that is stuck needs to be abandoned; objective
+        // paths are handled by CheckStuck instead.
+        if (this.CombatPath && this.Bot.IsStuck(1.0))
+        {
+            this.DebugPrint("stuck on combat path, retrying");
+            this.Bot.ResetStuckTime();
+            this.Stop();
+            this.CombatPath = false;
+            this.PathTarget = null;
+            this.NextPathTime = GetTime() + 1.5;
+        }
+
+        if (this.ShouldCombatMovement())
+        {
+            if (this.Bot.moveskill == 1)
+            {
+                this.easy(dist);
+            }
+            else if (this.Bot.moveskill == 2)
+            {
+                this.medium(dist);
+            }
+            else if (this.Bot.moveskill == 3)
+            {
+                this.hard(dist);
+            }
+        }
+
+        sleep(this.UpdateInterval);
+    }
+};
+
+this.Exit = function()
+{
+    this.PathTarget = null;
+    this.CombatPath = false;
+    this.Bot.hadtarget = false;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+// Dodge/strafe behavior, kept from the original ETF combat movement script.
+
+this.hard = function(dist)
+{
+    rf = RandFloat(this.UpdateInterval - 0.05, this.UpdateInterval);
+    if (dist <= 1000)
+    {
+        r = RandInt(0, 10);
+        if (r < 4)
+        {
+            if (RandInt(0, 1) < 1)
+            {
+                this.Bot.HoldButton(BTN.STRAFE_R, rf * 0.5);
+                sleep(rf * 0.5);
+                this.Bot.HoldButton(BTN.STRAFE_L, rf * 0.5);
+            }
+            else
+            {
+                this.Bot.HoldButton(BTN.STRAFE_L, rf * 0.5);
+                sleep(rf * 0.5);
+                this.Bot.HoldButton(BTN.STRAFE_R, rf * 0.5);
+            }
+        }
+        else if (r < 8)
+        {
+            if (RandInt(0, 1) < 1)
+            {
+                this.Bot.HoldButton(BTN.STRAFE_R, rf);
+            }
+            else
+            {
+                this.Bot.HoldButton(BTN.STRAFE_L, rf);
+            }
+        }
+        else if (r < 9)
+        {
+            this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+        }
+    }
+    else if (dist <= 1600)
+    {
+        this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+        if (RandInt(0, 1) < 1)
+        {
+            this.Bot.HoldButton(BTN.STRAFE_R, rf);
+        }
+        else
+        {
+            this.Bot.HoldButton(BTN.STRAFE_L, rf);
+        }
+    }
+    else if (dist <= 3000)
+    {
+        this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+    }
+};
+
+this.medium = function(dist)
+{
+    rf = RandFloat(this.UpdateInterval - 0.05, this.UpdateInterval);
+    if (dist <= 500)
+    {
+        r = RandInt(0, 10);
+        if (r < 6)
+        {
+            if (RandInt(0, 1) < 1)
+            {
+                this.Bot.HoldButton(BTN.STRAFE_R, rf);
+            }
+            else
+            {
+                this.Bot.HoldButton(BTN.STRAFE_L, rf);
+            }
+        }
+        else if (r < 9)
+        {
+            this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+        }
+    }
+    else if (dist <= 800)
+    {
+        if (RandInt(0, 1) < 1)
+        {
+            this.Bot.HoldButton(BTN.STRAFE_R, rf);
+        }
+        else
+        {
+            this.Bot.HoldButton(BTN.STRAFE_L, rf);
+        }
+    }
+    else if (dist <= 1500)
+    {
+        this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+    }
+};
+
+this.easy = function(dist)
+{
+    rf = RandFloat(this.UpdateInterval - 0.05, this.UpdateInterval);
+    if (dist <= 250)
+    {
+        r = RandInt(0, 10);
+        if (r < 5)
+        {
+            if (RandInt(0, 1) < 1)
+            {
+                this.Bot.HoldButton(BTN.STRAFE_R, rf);
+            }
+            else
+            {
+                this.Bot.HoldButton(BTN.STRAFE_L, rf);
+            }
+        }
+        else if (r < 7)
+        {
+            this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+        }
+    }
+    else if (dist <= 400)
+    {
+        if (RandInt(0, 1) < 1)
+        {
+            this.Bot.HoldButton(BTN.STRAFE_R, rf);
+        }
+        else
+        {
+            this.Bot.HoldButton(BTN.STRAFE_L, rf);
+        }
+    }
+    else if (dist <= 800)
+    {
+        this.Bot.HoldButton(BTN.CROUCH, this.UpdateInterval + 0.2);
+    }
+};

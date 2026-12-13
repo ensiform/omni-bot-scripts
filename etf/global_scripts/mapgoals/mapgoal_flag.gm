@@ -1,0 +1,10 @@
+this.GoalType = "Flag";
+this.Version = 1;
+// ETF flags are func_goalitem entities. Let MapGoal poll their mapdata state
+// so goal.GetOwner() is the carrier and the "Flag <tag> <state>" triggers fire.
+this.GoalStateFunction = InternalGoalState.FlagState;
+this.DynamicPosition = true;
+this.DefaultPriority = 0.8;
+this.RemoveWithEntity = true;
+this.CreateOnLoad = false;
+this.RolePriorityBonus = 0.1;
