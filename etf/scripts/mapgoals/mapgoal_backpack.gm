@@ -1,0 +1,25 @@
+// Static ETF resupply backpack (func_goalinfo with a model and give string).
+//
+// The game interface creates these goals for the map's resupply entities, so
+// they are not loaded from the nav goal file. Keeping the type separate lets
+// the shared Resupply goal query them by type and path across the map.
+
+this.GoalType = "BACKPACK";
+this.Version = 1;
+this.DefaultPriority = 0.5;
+this.DefaultRenderRadius = 512;
+this.CreateOnLoad = false;
+this.RolePriorityBonus = 0.0;
+
+// A bag supplies one player and then hides until it respawns. Reserve it for
+// one bot at a time so the team does not pile onto the same bag.
+this.MaxUsers_InUse(1);
+this.MaxUsers_InProgress(1);
+
+//////////////////////////////////////////////////////////////////////////
+
+this.Help = function()
+{
+	print(this.GoalType, "goal, version", this.Version);
+	print("Created automatically for static func_goalinfo resupply backpacks.");
+};

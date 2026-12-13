@@ -49,6 +49,19 @@ local changes relative to the legacy package:
   - Watch radius increased to 600 for nearby dropped ammo.
   - Engineers treat low cells (spanner ammo) as a reason to pick up ammo, even
     when their current gun's nails/shells are full.
+- `scripts/mapgoals/mapgoal_backpack.gm`
+  - New `BACKPACK` map goal type for static ETF `func_goalinfo` resupply bags.
+    The game interface creates these goals at map load, so bots can query and
+    path to them from anywhere.
+- `scripts/goals/goal_resupply.gm`
+  - Shared ammo/health resupply goal, modeled on the TF2 bot separation of
+    `CTFBotGetAmmo` / `CTFBotGetHealth` from class buildout.
+  - Uses a reachable-target check, a large search area, and gives up on a
+    vanished target, stuck path, or failed path instead of retrying forever.
+  - Prefers the nearest reachable static backpack; if a visible bag gives
+    nothing (ETF `clientstats` gating), blocks static bags briefly and falls
+    back to dropped player backpacks/ammo boxes.
+  - Engineers treat cells below the next building cost as an ammo need.
 
 The following C++ changes are in the Omni-Bot source repository, not in this
 script repo:
@@ -63,3 +76,8 @@ script repo:
 - `Bot.GetSentryStatus` / `Bot.GetDispenserStatus` bindings backed by the
   `TF_MSG_SENTRY_STATS` / `TF_MSG_DISPENSER_STATS` events.
 - Dispenser status now reports level and max health.
+- `Bot.GetWeaponAmmo` direct ammo query, bypassing the weapon fire-mode cache
+  (needed for engineer cells on the spanner).
+- `Bot.GetNearestEntityByCategory` searches the bot's global entity records for
+  the nearest matching category, including entities never seen; used for
+  long-range dropped backpack/ammo runs.

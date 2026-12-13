@@ -1,0 +1,412 @@
+// Shared resupply behavior for ETF.
+//
+// This is deliberately separate from the Engineer buildout. Like TF2's
+// CTFBotGetAmmo / CTFBotGetHealth actions it:
+//  - only raises priority when a resupply target actually exists,
+//  - prefers a reachable target over a straight-line nearest one,
+//  - gives up when the target disappears or the path fails,
+//  - treats ammo/cells as urgent and health as critical below a threshold.
+//
+// ETF specifics:
+//  - Static map resupply is a func_goalinfo "backpack". The game interface
+//    creates a BACKPACK map goal for each one so it can be queried by type.
+//  - Dropped player backpacks/ammo boxes are ordinary pickup entities, not
+//    map goals, so they are found through the global sensory records.
+//  - Resupply is a touch pickup. There is no cabinet +use step.
+//  - Engineers spend cells on sentries/dispensers, so cells count as ammo.
+
+this.Name = "Resupply";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+this.Debug = true;
+
+// FNV-1a of "backpack", matching the map goal type hash.
+this.BACKPACK = 0x7d7eabcb;
+
+this.HealthCritical = 0.35;
+this.AmmoDesire = 0.7;
+this.SentryCells = 130;
+this.DispenserCells = 100;
+
+this.GoalWait = 12.0;
+this.NoGiveWait = 4.0;
+this.DroppedWait = 4.0;
+this.RepathDistance = 96.0;
+
+this.GoalQuery = {};
+this.DestGoals = null;
+this.DroppedTarget = null;
+this.MapGoal = null;
+this.TargetEntity = null;
+this.LastFailedEntity = null;
+this.LastFailedTime = 0;
+this.StaticBlockedUntil = 0;
+this.LastPathPos = null;
+this.WaitStart = 0;
+this.NextRetryTime = 0;
+
+this.SentryStatus = table();
+this.DispenserStatus = table();
+
+this.DebugPrint = function(msg)
+{
+	if (this.Debug)
+	{
+		print("RESUPPLY[" + this.Bot.Name + "]: " + msg);
+	}
+};
+
+this.GetEngineerCellsNeeded = function()
+{
+	if (this.Bot.GetClass() != CLASS.ENGINEER)
+	{
+		return 0;
+	}
+
+	if (!this.Bot.GetSentryStatus(this.SentryStatus))
+	{
+		return this.SentryCells;
+	}
+
+	if (!this.Bot.GetDispenserStatus(this.DispenserStatus))
+	{
+		return this.DispenserCells;
+	}
+
+	return 0;
+};
+
+this.NeedsAmmo = function()
+{
+	needed = this.GetEngineerCellsNeeded();
+	if (needed > 0 && this.Bot.GetWeaponAmmo(WEAPON.SPANNER) < needed)
+	{
+		return true;
+	}
+
+	this.Bot.GetMostDesiredAmmo(Util.DesireTable);
+	return Util.DesireTable.Desire > this.AmmoDesire;
+};
+
+this.NeedsHealth = function()
+{
+	return this.Bot.GetHealthPercent() < this.HealthCritical;
+};
+
+this.NeedsResupply = function()
+{
+	return this.NeedsHealth() || this.NeedsAmmo();
+};
+
+this.FindDropped = function(category)
+{
+	if (this.LastFailedEntity && GetTime() - this.LastFailedTime < 10.0)
+	{
+		return this.Bot.GetNearestEntityByCategory(category, this.LastFailedEntity);
+	}
+
+	return this.Bot.GetNearestEntityByCategory(category);
+};
+
+this.GetPriority = function()
+{
+	for (;;)
+	{
+		this.Priority = 0;
+		this.DestGoals = null;
+		this.DroppedTarget = null;
+
+		if (this.LastFailedEntity && GetTime() - this.LastFailedTime > 10.0)
+		{
+			this.LastFailedEntity = null;
+		}
+
+		if (!this.Bot.HasEntityFlag(ENTFLAG.DEAD) && GetTime() >= this.NextRetryTime)
+		{
+			needHealth = this.NeedsHealth();
+			needAmmo = this.NeedsAmmo();
+
+			if (needHealth || needAmmo)
+			{
+				// A hidden static bag is still a valid place to wait. If the
+				// bag is visible but refuses to give, the update loop blocks
+				// static bags briefly so we can try a dropped backpack.
+				if (GetTime() >= this.StaticBlockedUntil)
+				{
+					this.QueryGoals(this.GoalQuery, this.BACKPACK);
+					if (tableCount(this.GoalQuery) > 0)
+					{
+						this.DestGoals = this.GoalQuery;
+					}
+				}
+
+				dropped = null;
+				if (needAmmo)
+				{
+					dropped = this.FindDropped(CAT.PICKUP_AMMO);
+				}
+				if (!EntityIsValid(dropped) && needHealth)
+				{
+					dropped = this.FindDropped(CAT.PICKUP_HEALTH);
+				}
+				this.DroppedTarget = dropped;
+
+				if (this.DestGoals || EntityIsValid(dropped))
+				{
+					if (needHealth)
+					{
+						this.Priority = 0.9;
+					}
+					else
+					{
+						this.Priority = 0.8;
+					}
+				}
+			}
+		}
+
+		sleep(2);
+	}
+};
+
+this.PickTarget = function()
+{
+	this.MapGoal = null;
+	this.TargetEntity = null;
+	this.LastPathPos = null;
+	this.WaitStart = 0;
+
+	dropped = this.DroppedTarget;
+	if (!EntityIsValid(dropped))
+	{
+		dropped = null;
+	}
+
+	positions = {};
+	if (this.DestGoals)
+	{
+		foreach (id and goal in this.DestGoals)
+		{
+			positions[id] = goal.GetPosition();
+		}
+	}
+
+	// Use a key outside the map goal table range for the dropped entity.
+	this.DroppedKey = 1000;
+	if (dropped)
+	{
+		dpos = GetEntPosition(dropped);
+		if (dpos)
+		{
+			positions[this.DroppedKey] = dpos;
+		}
+		else
+		{
+			dropped = null;
+		}
+	}
+
+	if (tableCount(positions) == 0)
+	{
+		this.DebugPrint("no resupply target");
+		this.NextRetryTime = GetTime() + 5.0;
+		this.Finished();
+		return false;
+	}
+
+	id = this.Bot.GetNearestDestination(positions);
+	if (IsNull(id))
+	{
+		this.DebugPrint("no reachable resupply target");
+		this.NextRetryTime = GetTime() + 5.0;
+		if (this.DestGoals)
+		{
+			foreach (goal in this.DestGoals)
+			{
+				this.BlackboardDelay(10, goal);
+			}
+		}
+		this.Finished();
+		return false;
+	}
+
+	if (id == this.DroppedKey)
+	{
+		this.TargetEntity = dropped;
+		this.DebugPrint("fetching dropped resupply");
+	}
+	else
+	{
+		this.MapGoal = this.DestGoals[id];
+		if (!this.MapGoal)
+		{
+			this.NextRetryTime = GetTime() + 5.0;
+			this.Finished();
+			return false;
+		}
+		this.MarkInUse();
+		this.DebugPrint("going to " + this.MapGoal.GetName());
+	}
+
+	return true;
+};
+
+this.Enter = function()
+{
+	this.PickTarget();
+};
+
+this.FailTarget = function()
+{
+	if (this.MapGoal)
+	{
+		this.BlackboardDelay(15, this.MapGoal);
+	}
+
+	if (this.TargetEntity)
+	{
+		this.LastFailedEntity = this.TargetEntity;
+		this.LastFailedTime = GetTime();
+	}
+
+	this.MapGoal = null;
+	this.TargetEntity = null;
+	this.LastPathPos = null;
+	this.WaitStart = 0;
+};
+
+this.CheckTargetAtPosition = function()
+{
+	if (!this.WaitStart)
+	{
+		this.WaitStart = GetTime();
+	}
+
+	waited = GetTime() - this.WaitStart;
+
+	if (this.MapGoal)
+	{
+		bagEnt = this.MapGoal.GetEntity();
+		hidden = EntityIsValid(bagEnt) && GetEntFlags(bagEnt, ENTFLAG.DISABLED);
+
+		// A hidden bag respawns. A visible bag that has not given anything
+		// after a few seconds is probably gated by the map's clientstats.
+		if (!hidden && waited > this.NoGiveWait)
+		{
+			this.DebugPrint("static bag is not giving, trying dropped supplies");
+			this.StaticBlockedUntil = GetTime() + 20.0;
+			this.FailTarget();
+			this.Finished();
+			return false;
+		}
+
+		if (waited > this.GoalWait)
+		{
+			this.DebugPrint("timed out waiting for static bag");
+			this.FailTarget();
+			this.Finished();
+			return false;
+		}
+
+		return true;
+	}
+
+	if (this.TargetEntity)
+	{
+		if (waited > this.DroppedWait)
+		{
+			this.DebugPrint("dropped resupply did not give anything");
+			this.FailTarget();
+			this.Finished();
+			return false;
+		}
+		return true;
+	}
+
+	return false;
+};
+
+this.Update = function()
+{
+	while (this.IsActive())
+	{
+		if (!this.NeedsResupply())
+		{
+			this.DebugPrint("resupplied");
+			this.Finished();
+			return;
+		}
+
+		pos = null;
+		if (this.MapGoal)
+		{
+			pos = this.MapGoal.GetUsePoint(-1);
+		}
+		else if (EntityIsValid(this.TargetEntity))
+		{
+			if (GetEntFlags(this.TargetEntity, ENTFLAG.DISABLED))
+			{
+				this.DebugPrint("dropped resupply was taken");
+				this.Finished();
+				return;
+			}
+			pos = GetEntPosition(this.TargetEntity);
+		}
+
+		if (!pos)
+		{
+			this.DebugPrint("resupply target disappeared");
+			this.Finished();
+			return;
+		}
+
+		dist = this.Bot.DistanceTo(pos);
+		if (dist <= 48.0)
+		{
+			this.Stop();
+			if (!this.CheckTargetAtPosition())
+			{
+				return;
+			}
+			sleep(0.5);
+			continue;
+		}
+
+		if (this.Bot.IsStuck(1.0))
+		{
+			this.DebugPrint("stuck going to resupply");
+			this.Bot.ResetStuckTime();
+			this.Stop();
+			this.FailTarget();
+			this.Finished();
+			return;
+		}
+
+		if (!this.LastPathPos ||
+			DistanceBetween(this.LastPathPos, pos) > this.RepathDistance ||
+			!this.Bot.IsFollowingPath())
+		{
+			this.LastPathPos = pos;
+			if (!this.GotoAsync(pos))
+			{
+				this.DebugPrint("no path to resupply");
+				this.FailTarget();
+				this.Finished();
+				return;
+			}
+		}
+
+		sleep(0.2);
+	}
+};
+
+this.Exit = function()
+{
+	this.Stop();
+	this.MapGoal = null;
+	this.TargetEntity = null;
+	this.DestGoals = null;
+	this.DroppedTarget = null;
+	this.LastPathPos = null;
+	this.WaitStart = 0;
+};
