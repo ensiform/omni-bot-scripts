@@ -93,7 +93,8 @@ this.ShouldCombatMovement = function()
     }
 
     highGoal = this.Bot.GetHighLevelGoalName();
-    if (highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems" || highGoal == "Engineer")
+    if (highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems" ||
+        highGoal == "Engineer" || highGoal == "EngineerMaintain")
     {
         return false;
     }

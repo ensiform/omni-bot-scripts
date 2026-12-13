@@ -24,7 +24,7 @@ local changes relative to the legacy package:
   - Generic approach/hold/backoff movement around the current weapon range.
   - Never overrides an active objective path (`Bot.IsFollowingPath` binding).
   - Honors `DisableCombatMovement` and skips movement while camp/snipe holds or
-    the Engineer buildout goal is active.
+    the Engineer buildout/maintenance goals are active.
   - Keeps the legacy dodge/strafe behavior.
 - `scripts/goals/goal_rolemanager.gm`
   - Class-based role preferences: sniper/heavy/engineer defend;
