@@ -7,8 +7,10 @@
   allow, interactive `supply ammo` use) is in. Shared resupply is split into
   `goal_resupply` (static backpack map goals, dropped backpacks/ammo boxes,
   and active friendly supply stations), following the TF2 bot separation of
-  `CTFBotGetAmmo`/`CTFBotGetHealth` from build actions. Upgrades,
-  repair/maintain, and sentry rotation are the
+  `CTFBotGetAmmo`/`CTFBotGetHealth` from build actions. Buildout and
+  maintenance are now separate goals; repair is in
+  `goal_engineer_maintain.gm`, with shared engineer helpers in
+  `etf_utilities.gm`. Upgrades and sentry rotation are the
   follow-up; those should also stay separate build actions rather than growing
   `goal_engineer` into one large state machine.
 - **Paramedic**: heal teammates and cleanse status effects (disease, on fire)

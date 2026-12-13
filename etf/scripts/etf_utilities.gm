@@ -256,3 +256,138 @@ member DrawSpawns = function()
 		yield();
 	}
 };
+
+///////////////////////////////////////////////////////////////////////////////
+// Engineer shared helpers
+//
+// Used by the buildout and maintain goals so buildable lookup, status, and
+// movement do not diverge between them.
+
+Util.EngineerFindOwnBuildable = function(bot, classId)
+{
+	tbl = table();
+	bot.GetAllAlly(CAT.BUILDABLE, classId, tbl);
+
+	me = bot.GetGameEntity();
+	foreach (ent in tbl)
+	{
+		if (!EntityIsValid(ent))
+		{
+			continue;
+		}
+
+		owner = GetEntOwner(ent);
+		if (EntityIsValid(owner) && owner == me)
+		{
+			return ent;
+		}
+	}
+
+	return null;
+};
+
+Util.EngineerGetStatInt = function(ent, name)
+{
+	value = GetEntityStat(ent, name);
+	if (value == null)
+	{
+		return 0;
+	}
+	return value;
+};
+
+Util.EngineerGetHealth = function(ent)
+{
+	health = this.GetEntHealth(ent);
+	if (health == null)
+	{
+		return 0;
+	}
+	return health;
+};
+
+Util.EngineerGetMaxHealth = function(ent)
+{
+	return this.EngineerGetStatInt(ent, "maxhealth");
+};
+
+Util.EngineerGetLevel = function(ent)
+{
+	return this.EngineerGetStatInt(ent, "level");
+};
+
+Util.EngineerGetStandPosition = function(bot, targetPos, distance)
+{
+	myPos = bot.GetPosition();
+	diff = myPos - targetPos;
+	diff = Vector3(diff.x, diff.y, 0);
+	dist = diff.Length();
+	if (dist < 1.0)
+	{
+		return targetPos;
+	}
+
+	stand = targetPos + diff * (distance / dist);
+	wp = Wp.GetClosestWaypoint(stand);
+	if (wp)
+	{
+		return wp.position;
+	}
+	return stand;
+};
+
+Util.EngineerMoveTo = function(goal, pos, radius, timeout)
+{
+	start = GetTime();
+	goal.Stop();
+	goal.GotoAsync(pos);
+
+	while (goal.IsActive() && GetTime() - start < timeout)
+	{
+		if (goal.Bot.DistanceTo(pos) <= radius)
+		{
+			goal.Stop();
+			return true;
+		}
+
+		if (goal.Bot.IsStuck(1.0))
+		{
+			goal.DebugPrint("path stuck, trying direct fallback");
+			goal.Bot.ResetStuckTime();
+			goal.Stop();
+			break;
+		}
+
+		if (!goal.Bot.IsFollowingPath())
+		{
+			break;
+		}
+		sleep(0.2);
+	}
+
+	goal.Stop();
+
+	if (goal.Bot.DistanceTo(pos) <= radius)
+	{
+		return true;
+	}
+
+	// Short-range direct fallback when the waypoint graph has a gap near the
+	// destination.
+	if (goal.Bot.HasLineOfSightTo(pos) && goal.Bot.DistanceTo(pos) < 500.0)
+	{
+		goal.DebugPrint("direct fallback to destination");
+		start = GetTime();
+		while (goal.IsActive() && GetTime() - start < 8.0)
+		{
+			if (goal.Bot.DistanceTo(pos) <= radius)
+			{
+				return true;
+			}
+			goal.Bot.MoveTowards(pos, radius);
+			sleep(0.2);
+		}
+	}
+
+	return goal.Bot.DistanceTo(pos) <= radius;
+};

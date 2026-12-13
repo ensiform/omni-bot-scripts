@@ -106,25 +106,7 @@ this.GetCells = function()
 
 this.FindOwnBuildable = function(classId)
 {
-    tbl = table();
-    this.Bot.GetAllAlly(CAT.BUILDABLE, classId, tbl);
-
-    me = this.Bot.GetGameEntity();
-    foreach (ent in tbl)
-    {
-        if (!EntityIsValid(ent))
-        {
-            continue;
-        }
-
-        owner = GetEntOwner(ent);
-        if (EntityIsValid(owner) && owner == me)
-        {
-            return ent;
-        }
-    }
-
-    return null;
+    return Util.EngineerFindOwnBuildable(this.Bot, classId);
 };
 
 this.RefreshBuildables = function()
@@ -235,59 +217,7 @@ this.GetBuildSpots = function()
 
 this.MoveTo = function(pos, radius, timeout)
 {
-    start = GetTime();
-    this.Stop();
-    this.GotoAsync(pos);
-
-    while (this.IsActive() && GetTime() - start < timeout)
-    {
-        if (this.Bot.DistanceTo(pos) <= radius)
-        {
-            this.Stop();
-            return true;
-        }
-
-        if (this.Bot.IsStuck(1.0))
-        {
-            this.DebugPrint("path stuck, trying direct fallback");
-            this.Bot.ResetStuckTime();
-            this.Stop();
-            break;
-        }
-
-        if (!this.Bot.IsFollowingPath())
-        {
-            break;
-        }
-        sleep(0.2);
-    }
-
-    this.Stop();
-
-    if (this.Bot.DistanceTo(pos) <= radius)
-    {
-        return true;
-    }
-
-    // The waypoint graph may have a gap or a bad connection near the build
-    // spot. If the destination is visible, walk it directly as a short-range
-    // fallback.
-    if (this.Bot.HasLineOfSightTo(pos) && this.Bot.DistanceTo(pos) < 500.0)
-    {
-        this.DebugPrint("direct fallback to build spot");
-        start = GetTime();
-        while (this.IsActive() && GetTime() - start < 8.0)
-        {
-            if (this.Bot.DistanceTo(pos) <= radius)
-            {
-                return true;
-            }
-            this.Bot.MoveTowards(pos, radius);
-            sleep(0.2);
-        }
-    }
-
-    return this.Bot.DistanceTo(pos) <= radius;
+    return Util.EngineerMoveTo(this, pos, radius, timeout);
 };
 
 this.FacePos = function(pos)
@@ -351,88 +281,6 @@ this.BuildAt = function(standPos, facePos, button, buildingFlag)
     return !this.Bot.HasEntityFlag(buildingFlag);
 };
 
-this.WaitForCells = function(target, timeout)
-{
-    if (this.GetCells() >= target)
-    {
-        return true;
-    }
-
-    disp = null;
-    dispPos = null;
-    if (EntityIsValid(this.DispenserEntity))
-    {
-        disp = this.DispenserEntity;
-    }
-    else if (this.Bot.GetDispenserStatus(this.DispenserStatus))
-    {
-        disp = this.DispenserStatus.Entity;
-    }
-
-    if (EntityIsValid(disp))
-    {
-        dispPos = GetEntPosition(disp);
-    }
-    else if (this.Bot.GetDispenserStatus(this.DispenserStatus))
-    {
-        dispPos = this.DispenserStatus.Position;
-    }
-
-    if (!dispPos)
-    {
-        return false;
-    }
-
-    // Supply stations are interactive in ETF; standing nearby does nothing.
-    // Get within the 50 unit repair range and issue the supply command.
-    if (!this.MoveTo(dispPos, 45.0, 10.0))
-    {
-        for (i = 0; i < 20 && this.IsActive(); ++i)
-        {
-            if (this.Bot.DistanceTo(dispPos) <= 45.0)
-            {
-                break;
-            }
-            this.Bot.MoveTowards(dispPos, 40.0);
-            sleep(0.2);
-        }
-    }
-
-    if (this.Bot.DistanceTo(dispPos) > 50.0)
-    {
-        return false;
-    }
-
-    dispId = 0;
-    if (EntityIsValid(disp))
-    {
-        dispId = GetGameIdFromEntity(disp);
-    }
-
-    this.DebugPrint("supplying ammo from dispenser " + dispId);
-    start = GetTime();
-    while (this.IsActive() && GetTime() - start < timeout)
-    {
-        if (this.GetCells() >= target)
-        {
-            return true;
-        }
-
-        if (dispId)
-        {
-            this.Bot.ExecCommand("supply ammo " + dispId);
-        }
-        else
-        {
-            this.Bot.ExecCommand("supply ammo");
-        }
-        sleep(0.5);
-    }
-
-    this.DebugPrint("supply wait timed out at " + this.GetCells());
-    return this.GetCells() >= target;
-};
-
 this.GetPriority = function()
 {
     for (;;)
@@ -476,14 +324,16 @@ this.GetPriority = function()
                 this.RefreshBuildables();
                 if (!this.SentryOk)
                 {
-                    if (this.GetCells() >= this.SentryBuildCost || this.DispenserOk)
+                    if (this.GetCells() >= this.SentryBuildCost ||
+                        this.Bot.HasEntityFlag(ENTFLAG.BUILDING_SG))
                     {
                         this.Priority = 0.9;
                     }
                 }
                 else if (!this.DispenserOk)
                 {
-                    if (this.GetCells() >= this.DispBuildCost)
+                    if (this.GetCells() >= this.DispBuildCost ||
+                        this.Bot.HasEntityFlag(ENTFLAG.BUILDING_DISP))
                     {
                         this.Priority = 0.9;
                     }
@@ -537,21 +387,11 @@ this.Update = function()
 
             if (this.GetCells() < this.SentryBuildCost)
             {
-                if (this.DispenserOk)
-                {
-                    if (!this.WaitForCells(this.SentryBuildCost, 8.0))
-                    {
-                        this.NextActionTime = GetTime() + this.ActionCooldown;
-                        this.Finished();
-                        return;
-                    }
-                }
-                else
-                {
-                    this.DebugPrint("need ammo for sentry; yielding to pickups");
-                    this.Finished();
-                    return;
-                }
+                // The shared resupply goal handles bags, dropped items, and
+                // friendly/own supply stations. Don't block the buildout here.
+                this.DebugPrint("need ammo for sentry; yielding to resupply");
+                this.Finished();
+                return;
             }
 
             if (!this.BuildAt(spots.sentryStand, spots.sentrySpot,
@@ -586,7 +426,8 @@ this.Update = function()
 
             if (this.GetCells() < this.DispBuildCost)
             {
-                this.DebugPrint("need ammo for dispenser: " + this.GetCells());
+                this.DebugPrint("need ammo for dispenser: " + this.GetCells() +
+                                "; yielding to resupply");
                 this.Finished();
                 return;
             }
@@ -609,9 +450,9 @@ this.Update = function()
                 return;
             }
 
-            // ETF dispensers are interactive. Demonstrate the supply command
-            // so the dispenser is used rather than just stood next to.
-            this.WaitForCells(this.SentryBuildCost, 5.0);
+            // The station was just built and its ammo pool is empty until the
+            // first regen tick. Let the resupply goal use it later instead of
+            // blocking the buildout here.
             continue;
         }
 

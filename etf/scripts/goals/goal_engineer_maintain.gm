@@ -1,0 +1,188 @@
+// Engineer maintenance.
+//
+// The buildout goal owns construction; this goal owns upkeep of finished
+// buildings. The first pass repairs a damaged sentry or dispenser. Upgrades,
+// refills, and sentry rotation belong here too instead of growing the
+// buildout state machine.
+
+this.Name = "EngineerMaintain";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+this.Debug = true;
+
+this.Target = null;
+this.TargetIsSentry = false;
+this.Repairing = false;
+this.RepairStart = 0;
+this.NextRepairTime = 0;
+
+this.DebugPrint = function(msg)
+{
+	if (this.Debug)
+	{
+		print("ENGINEER-MAINTAIN[" + this.Bot.Name + "]: " + msg);
+	}
+};
+
+this.CheckBuildable = function(ent, isSentry)
+{
+	if (!EntityIsValid(ent))
+	{
+		return;
+	}
+
+	// Construction is owned by the buildout goal.
+	if (GetEntFlags(ent, ENTFLAG.BUILDINPROGRESS, ENTFLAG.DISABLED))
+	{
+		return;
+	}
+
+	health = Util.EngineerGetHealth(ent);
+	maxHealth = Util.EngineerGetMaxHealth(ent);
+	if (maxHealth <= 0 || health >= maxHealth)
+	{
+		return;
+	}
+
+	// ETF repairs consume cells: (maxHealth + 4 - health) / 5. If we can't
+	// pay, yield so the resupply goal can refill us first.
+	repairCells = (maxHealth + 4 - health) / 5;
+	if (this.Bot.GetWeaponAmmo(WEAPON.SPANNER) < repairCells)
+	{
+		return;
+	}
+
+	missing = maxHealth - health;
+	if (missing > this.MissingHealth)
+	{
+		this.MissingHealth = missing;
+		this.Target = ent;
+		this.TargetIsSentry = isSentry;
+	}
+};
+
+this.GetPriority = function()
+{
+	for (;;)
+	{
+		this.Priority = 0;
+		this.Target = null;
+		this.MissingHealth = 0;
+
+		if (this.Bot.GetClass() == CLASS.ENGINEER &&
+			!this.Bot.HasEntityFlag(ENTFLAG.DEAD) &&
+			GetTime() >= this.NextRepairTime)
+		{
+			this.CheckBuildable(Util.EngineerFindOwnBuildable(this.Bot, CLASS.SENTRY), true);
+			this.CheckBuildable(Util.EngineerFindOwnBuildable(this.Bot, CLASS.DISPENSER), false);
+
+			if (EntityIsValid(this.Target))
+			{
+				// Above the buildout goal, below critical personal health.
+				this.Priority = 0.92;
+			}
+		}
+
+		sleep(1);
+	}
+};
+
+this.Enter = function()
+{
+	this.Repairing = false;
+	this.RepairStart = 0;
+
+	if (!EntityIsValid(this.Target))
+	{
+		this.Finished();
+		return;
+	}
+
+	if (this.TargetIsSentry)
+	{
+		this.DebugPrint("repairing sentry");
+	}
+	else
+	{
+		this.DebugPrint("repairing dispenser");
+	}
+};
+
+this.ReleaseRepairState = function()
+{
+	this.Bot.ReleaseButton(BTN.ATTACK1);
+	this.ReleaseAimRequest();
+	this.ReleaseWeaponRequest();
+	this.Repairing = false;
+};
+
+this.Update = function()
+{
+	while (this.IsActive())
+	{
+		if (!EntityIsValid(this.Target))
+		{
+			this.Finished();
+			return;
+		}
+
+		health = Util.EngineerGetHealth(this.Target);
+		maxHealth = Util.EngineerGetMaxHealth(this.Target);
+		if (maxHealth <= 0 || health >= maxHealth)
+		{
+			this.DebugPrint("repair complete");
+			this.Finished();
+			return;
+		}
+
+		pos = GetEntPosition(this.Target);
+		if (!pos)
+		{
+			this.Finished();
+			return;
+		}
+
+		if (this.Bot.DistanceTo(pos) > 50.0)
+		{
+			this.ReleaseRepairState();
+			standPos = Util.EngineerGetStandPosition(this.Bot, pos, 40.0);
+			if (!Util.EngineerMoveTo(this, standPos, 16.0, 12.0) ||
+				this.Bot.DistanceTo(pos) > 50.0)
+			{
+				this.DebugPrint("failed to reach buildable");
+				this.NextRepairTime = GetTime() + 5.0;
+				this.Finished();
+				return;
+			}
+		}
+
+		if (!this.Repairing)
+		{
+			aimPos = pos + Vector3(0, 0, 24);
+			this.AddWeaponRequest(Priority.Medium, WEAPON.SPANNER);
+			this.AddAimRequest(Priority.High, "position", aimPos);
+			sleep(0.4);
+			this.Repairing = true;
+			this.RepairStart = GetTime();
+		}
+
+		this.Bot.HoldButton(BTN.ATTACK1, 99);
+		sleep(0.25);
+
+		if (GetTime() - this.RepairStart > 20.0)
+		{
+			this.DebugPrint("repair timed out");
+			this.NextRepairTime = GetTime() + 10.0;
+			this.Finished();
+			return;
+		}
+	}
+};
+
+this.Exit = function()
+{
+	this.Stop();
+	this.ReleaseRepairState();
+	this.RepairStart = 0;
+	this.Target = null;
+};
