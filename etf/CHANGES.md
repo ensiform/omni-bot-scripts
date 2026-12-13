@@ -78,6 +78,7 @@ script repo:
 - Dispenser status now reports level and max health.
 - `Bot.GetWeaponAmmo` direct ammo query, bypassing the weapon fire-mode cache
   (needed for engineer cells on the spanner).
-- `Bot.GetNearestEntityByCategory` searches the bot's global entity records for
-  the nearest matching category, including entities never seen; used for
-  long-range dropped backpack/ammo runs.
+- `Bot.GetNearestEntityByCategory` searches the bot's global dynamic-entity
+  records for the nearest matching category, including entities never seen;
+  used for long-range dropped backpack/ammo runs. Static resupply is handled
+  through map goals instead.
