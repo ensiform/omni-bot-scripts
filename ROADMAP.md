@@ -9,10 +9,11 @@
   and active friendly supply stations), following the TF2 bot separation of
   `CTFBotGetAmmo`/`CTFBotGetHealth` from build actions. Buildout and
   maintenance are now separate goals; repair is in
-  `goal_engineer_maintain.gm`, with shared engineer helpers in
-  `etf_utilities.gm`. Upgrades and sentry rotation are the
-  follow-up; those should also stay separate build actions rather than growing
-  `goal_engineer` into one large state machine.
+  `goal_engineer_maintain.gm`; sentry rotation is in
+  `goal_engineer_rotate.gm`, with shared engineer helpers in
+  `etf_utilities.gm`. Repair, upgrade, refill, and rotation are now separate
+  actions rather than growing `goal_engineer` into one large state machine.
+  Next upkeep work is friendly-building support and smarter rotate timing.
 - **Paramedic**: heal teammates and cleanse status effects (disease, on fire)
   with the bioaxe/syringe. ETF does not have revive.
 - **Agent/Spy**: disguise, cloak, and backstab. ETF does not allow sapping

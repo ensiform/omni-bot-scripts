@@ -44,13 +44,22 @@ local changes relative to the legacy package:
     supply station position.
   - Sentry facing is set by building from the enemy side while facing back
     toward the base.
+  - Build-spot computation and flag lookup now come from the shared engineer
+    helpers.
   - Construction only. Upkeep is in `goal_engineer_maintain.gm`.
 - `scripts/goals/goal_engineer_maintain.gm`
   - New maintenance goal split out of the buildout.
   - Repairs a damaged own sentry or dispenser with the spanner.
-  - Yields to resupply when the engineer cannot pay the ETF cell repair cost
-    (`(maxHealth + 4 - health) / 5`).
-  - Upgrades, refills, and sentry rotation are the next additions here.
+  - Upgrades sentry/dispenser levels to 3 when the engineer has the 130 cells.
+  - Refills sentry shells when the sentry is full health/level 3 and the
+    engineer has spare shells.
+  - Yields to resupply when the engineer cannot pay the ETF cell repair or
+    upgrade cost.
+- `scripts/goals/goal_engineer_rotate.gm`
+  - Rotates a finished sentry toward the enemy flag using ETF's
+    `special` -> `build rotate <angle> <id>` path.
+  - Runs below repair/upgrade and above ammo resupply, with a 25-second
+    cooldown and a 25-degree tolerance.
 - `scripts/goals/goal_pickupitems.gm`
   - Watch radius increased to 600 for nearby dropped ammo.
   - Engineers treat low cells (spanner ammo) as a reason to pick up ammo, even
@@ -67,9 +76,9 @@ local changes relative to the legacy package:
   - Prefers the nearest reachable static backpack; if a visible bag gives
     nothing (ETF `clientstats` gating), blocks static bags briefly and falls
     back to dropped player backpacks/ammo boxes.
-  - Engineers treat cells below the next build or repair cost as an ammo need.
-    The build cost is defender-gated; repair cells are still fetched for an
-    attacking engineer with damaged buildings.
+  - Engineers treat cells below the next build, repair, or level-3 upgrade
+    cost as an ammo need. The build cost is defender-gated; repair cells are
+    still fetched for an attacking engineer with damaged buildings.
   - Friendly supply stations are ammo sources: any active station is eligible.
     Stations with stored ammo are preferred; dry stations are used only as a
     last resort while their pool regenerates. Stations that are building,
@@ -79,10 +88,15 @@ local changes relative to the legacy package:
     the 10-second station regen tick.
   - Other friendly stations expose level and stored ammo through
     `GetEntityStat(ent, "level"/"cells"/"shells"/"nails"/"rockets"/"armor")`.
+  - Station lookup uses `GetAllType` plus an explicit team check instead of
+    depending on the sensory ally filter.
+  - Temporary engineer diagnostics print cell need, sentry/dispenser status,
+    bag/dropped counts, and station level/ammo every 5 seconds.
 - `scripts/etf_utilities.gm`
-  - Shared engineer helpers for own-buildable lookup, buildable health/max
-    health/level, repair stand position, and path/direct movement. Used by
-    both the buildout and maintenance goals.
+  - Shared engineer helpers for flag lookup, build-spot computation,
+    own-buildable lookup, buildable health/max health/level, repair stand
+    position, and path/direct movement. Used by the buildout, maintenance, and
+    rotation goals.
 
 The following C++ changes are in the Omni-Bot source repository, not in this
 script repo:
@@ -106,7 +120,8 @@ script repo:
 - ETF entity flags now expose `LEVEL2`/`LEVEL3` for supply stations as well as
   sentries.
 - `GetEntityStat` supports sentry/supply-station `level`, `health`,
-  `maxhealth`, and station ammo pools (`shells`, `nails`, `rockets`, `cells`,
-  `armor`, `grenades`), so scripts can inspect other friendly stations.
+  `maxhealth`, `yaw`, and station ammo pools (`shells`, `nails`, `rockets`,
+  `cells`, `armor`, `grenades`), so scripts can inspect other friendly
+  stations and sentry facing.
 - `g_mapentDebug 1` now logs bot `supply` commands, station validity/range,
   level, and whether ammo was actually transferred.

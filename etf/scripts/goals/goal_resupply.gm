@@ -32,6 +32,7 @@ this.HealthCritical = 0.35;
 this.AmmoDesire = 0.7;
 this.SentryCells = 130;
 this.DispenserCells = 100;
+this.UpgradeCells = 130;
 
 this.GoalWait = 15.0;
 this.NoGiveWait = 4.0;
@@ -133,6 +134,18 @@ this.GetEngineerCellsNeeded = function()
 		{
 			needed = repair;
 		}
+	}
+
+	// Stockpile for the next sentry/dispenser upgrade once both exist.
+	if (this.SentryStatus.Level > 0 && this.SentryStatus.Level < 3 &&
+		needed < this.UpgradeCells)
+	{
+		needed = this.UpgradeCells;
+	}
+	if (this.DispenserStatus.Level > 0 && this.DispenserStatus.Level < 3 &&
+		needed < this.UpgradeCells)
+	{
+		needed = this.UpgradeCells;
 	}
 
 	return needed;

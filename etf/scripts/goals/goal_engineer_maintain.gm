@@ -1,19 +1,24 @@
 // Engineer maintenance.
 //
 // The buildout goal owns construction; this goal owns upkeep of finished
-// buildings. The first pass repairs a damaged sentry or dispenser. Upgrades,
-// refills, and sentry rotation belong here too instead of growing the
-// buildout state machine.
+// buildings. It repairs damage, upgrades sentry/dispenser levels, and refills
+// sentry shells. The ETF spanner applies upgrade, repair, and refill in that
+// order when it hits an allied building, so one attack loop covers all three.
 
 this.Name = "EngineerMaintain";
 this.Parent = "HighLevel";
 this.SkipGetPriorityWhenActive = true;
 this.Debug = true;
 
+this.UPGRADE_CELLS = 130;
+
 this.Target = null;
 this.TargetIsSentry = false;
+this.MaintReason = 0;
+this.MaintScore = 0;
 this.Repairing = false;
 this.RepairStart = 0;
+this.CurrentReason = 0;
 this.NextRepairTime = 0;
 
 this.DebugPrint = function(msg)
@@ -24,38 +29,90 @@ this.DebugPrint = function(msg)
 	}
 };
 
-this.CheckBuildable = function(ent, isSentry)
+// Returns 0 = no maintenance, 1 = repair, 2 = upgrade, 3 = refill.
+this.GetMaintenanceReason = function(ent, isSentry)
 {
 	if (!EntityIsValid(ent))
 	{
-		return;
+		return 0;
 	}
 
 	// Construction is owned by the buildout goal.
 	if (GetEntFlags(ent, ENTFLAG.BUILDINPROGRESS, ENTFLAG.DISABLED))
 	{
-		return;
+		return 0;
 	}
 
 	health = Util.EngineerGetHealth(ent);
 	maxHealth = Util.EngineerGetMaxHealth(ent);
-	if (maxHealth <= 0 || health >= maxHealth)
+	if (maxHealth <= 0)
 	{
-		return;
+		return 0;
 	}
 
-	// ETF repairs consume cells: (maxHealth + 4 - health) / 5. If we can't
-	// pay, yield so the resupply goal can refill us first.
-	repairCells = (maxHealth + 4 - health) / 5;
-	if (this.Bot.GetWeaponAmmo(WEAPON.SPANNER) < repairCells)
-	{
-		return;
-	}
-
+	cells = this.Bot.GetWeaponAmmo(WEAPON.SPANNER);
+	level = Util.EngineerGetLevel(ent);
 	missing = maxHealth - health;
-	if (missing > this.MissingHealth)
+
+	if (missing > 0)
 	{
-		this.MissingHealth = missing;
+		// ETF repairs consume cells: (maxHealth + 4 - health) / 5.
+		repairCells = (maxHealth + 4 - health) / 5;
+		if (cells >= repairCells)
+		{
+			return 1;
+		}
+		return 0;
+	}
+
+	if (level > 0 && level < 3 && cells >= this.UPGRADE_CELLS)
+	{
+		return 2;
+	}
+
+	if (isSentry)
+	{
+		shells = Util.EngineerGetStatInt(ent, "shells");
+		maxShells = Util.EngineerGetStatInt(ent, "maxshells");
+
+		// ETF refill transfers 40 shells from the engineer. Require more than
+		// a shotgun clip so we do not loop on an empty reserve.
+		if (maxShells > 0 && shells < maxShells &&
+			this.Bot.GetWeaponAmmo(WEAPON.SHOTGUN) > 8)
+		{
+			return 3;
+		}
+	}
+
+	return 0;
+};
+
+this.CheckBuildable = function(ent, isSentry)
+{
+	reason = this.GetMaintenanceReason(ent, isSentry);
+	if (reason == 0)
+	{
+		return;
+	}
+
+	score = 0;
+	if (reason == 1)
+	{
+		score = 0.92; // repair first
+	}
+	else if (reason == 2)
+	{
+		score = 0.89; // below buildout/new building
+	}
+	else if (reason == 3)
+	{
+		score = 0.87; // refill is least urgent
+	}
+
+	if (score > this.MaintScore)
+	{
+		this.MaintScore = score;
+		this.MaintReason = reason;
 		this.Target = ent;
 		this.TargetIsSentry = isSentry;
 	}
@@ -67,7 +124,8 @@ this.GetPriority = function()
 	{
 		this.Priority = 0;
 		this.Target = null;
-		this.MissingHealth = 0;
+		this.MaintReason = 0;
+		this.MaintScore = 0;
 
 		if (this.Bot.GetClass() == CLASS.ENGINEER &&
 			!this.Bot.HasEntityFlag(ENTFLAG.DEAD) &&
@@ -78,8 +136,7 @@ this.GetPriority = function()
 
 			if (EntityIsValid(this.Target))
 			{
-				// Above the buildout goal, below critical personal health.
-				this.Priority = 0.92;
+				this.Priority = this.MaintScore;
 			}
 		}
 
@@ -91,6 +148,7 @@ this.Enter = function()
 {
 	this.Repairing = false;
 	this.RepairStart = 0;
+	this.CurrentReason = this.MaintReason;
 
 	if (!EntityIsValid(this.Target))
 	{
@@ -98,13 +156,31 @@ this.Enter = function()
 		return;
 	}
 
-	if (this.TargetIsSentry)
+	if (this.MaintReason == 1)
 	{
-		this.DebugPrint("repairing sentry");
+		if (this.TargetIsSentry)
+		{
+			this.DebugPrint("repairing sentry");
+		}
+		else
+		{
+			this.DebugPrint("repairing dispenser");
+		}
 	}
-	else
+	else if (this.MaintReason == 2)
 	{
-		this.DebugPrint("repairing dispenser");
+		if (this.TargetIsSentry)
+		{
+			this.DebugPrint("upgrading sentry");
+		}
+		else
+		{
+			this.DebugPrint("upgrading dispenser");
+		}
+	}
+	else if (this.MaintReason == 3)
+	{
+		this.DebugPrint("refilling sentry");
 	}
 };
 
@@ -132,13 +208,18 @@ this.Update = function()
 			return;
 		}
 
-		health = Util.EngineerGetHealth(this.Target);
-		maxHealth = Util.EngineerGetMaxHealth(this.Target);
-		if (maxHealth <= 0 || health >= maxHealth)
+		reason = this.GetMaintenanceReason(this.Target, this.TargetIsSentry);
+		if (reason == 0)
 		{
-			this.DebugPrint("repair complete");
+			this.DebugPrint("maintenance complete");
 			this.Finished();
 			return;
+		}
+
+		if (reason != this.CurrentReason)
+		{
+			this.CurrentReason = reason;
+			this.RepairStart = GetTime();
 		}
 
 		pos = GetEntPosition(this.Target);
@@ -177,7 +258,7 @@ this.Update = function()
 
 		if (GetTime() - this.RepairStart > 20.0)
 		{
-			this.DebugPrint("repair timed out");
+			this.DebugPrint("maintenance timed out");
 			this.NextRepairTime = GetTime() + 10.0;
 			this.Finished();
 			return;
@@ -190,5 +271,6 @@ this.Exit = function()
 	this.Stop();
 	this.ReleaseRepairState();
 	this.RepairStart = 0;
+	this.CurrentReason = 0;
 	this.Target = null;
 };

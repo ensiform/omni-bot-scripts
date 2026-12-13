@@ -59,42 +59,17 @@ this.IsDefender = function()
 
 this.FindFlagGoal = function(teamName)
 {
-    goals = Util.GoalTable("FLAG_.*");
-    foreach (name and goal in goals)
-    {
-        goalName = goal.GetName().Lower(0);
-        if (goalName.Find(teamName) != -1)
-        {
-            return goal;
-        }
-    }
-
-    return null;
+    return Util.EngineerFindFlagGoal(teamName);
 };
 
 this.GetOwnFlag = function()
 {
-    teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
-    if (!teamName)
-    {
-        return null;
-    }
-
-    return this.FindFlagGoal(teamName);
+    return Util.EngineerGetOwnFlag(this.Bot);
 };
 
 this.GetEnemyFlag = function()
 {
-    teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
-    if (teamName == "red")
-    {
-        return this.FindFlagGoal("blue");
-    }
-    if (teamName == "blue")
-    {
-        return this.FindFlagGoal("red");
-    }
-    return null;
+    return Util.EngineerGetEnemyFlag(this.Bot);
 };
 
 this.GetCells = function()
@@ -158,58 +133,7 @@ this.GetBuildSpots = function()
         return this.BuildSpots;
     }
 
-    dir = enemy.GetPosition() - ownPos;
-    dir = Vector3(dir.x, dir.y, 0);
-    if (dir.Length() < 1.0)
-    {
-        return null;
-    }
-    // GameMonkey's Vector3.Normalize returns a new vector; it does not mutate
-    // the original. Assign the result or the build spot ends up thousands of
-    // units away.
-    dir = dir.Normalize();
-
-    // Sentry: stand 50 units beyond the desired sentry spot and face back
-    // toward the base. ETF gives the sentry the engineer's opposite facing, so
-    // this makes it face the enemy approach.
-    sentryStandCand = ownPos + dir * 310.0;
-    sentryWp = Wp.GetClosestWaypoint(sentryStandCand);
-    if (!sentryWp)
-    {
-        return null;
-    }
-    sentryStand = sentryWp.position;
-    sentrySpot = sentryStand - dir * 50.0;
-
-    // Sanity guard: a snapped waypoint should still be near our base. This
-    // catches bad direction math or a wildly wrong nearest waypoint.
-    if (DistanceBetween(ownPos, sentryStand) > 600.0)
-    {
-        return null;
-    }
-
-    // Dispenser: stand on the base side of the spot and face it.
-    dispStandCand = ownPos + dir * 80.0;
-    dispWp = Wp.GetClosestWaypoint(dispStandCand);
-    if (!dispWp)
-    {
-        return null;
-    }
-    dispStand = dispWp.position;
-    dispSpot = dispStand + dir * 50.0;
-
-    if (DistanceBetween(ownPos, dispStand) > 400.0)
-    {
-        return null;
-    }
-
-    this.BuildSpots =
-    {
-        sentrySpot = sentrySpot,
-        sentryStand = sentryStand,
-        dispSpot = dispSpot,
-        dispStand = dispStand,
-    };
+    this.BuildSpots = Util.EngineerComputeBuildSpots(ownPos, enemy.GetPosition());
     this.BuildSpotFlagPos = ownPos;
 
     return this.BuildSpots;
