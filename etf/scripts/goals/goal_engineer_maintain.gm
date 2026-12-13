@@ -202,7 +202,7 @@ this.Enter = function()
 
 this.ReleaseRepairState = function()
 {
-	this.Bot.ReleaseButton(BTN.ATTACK1);
+	this.Bot.ReleaseButton(BTN.ATTACK1, BTN.BUILDSENTRY, BTN.BUILDDISPENSER);
 	this.ReleaseAimRequest();
 	this.ReleaseWeaponRequest();
 	this.Repairing = false;
