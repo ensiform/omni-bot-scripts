@@ -221,7 +221,7 @@ this.BackOff = function(ti)
         return;
     }
 
-    diff.Normalize();
+    diff = diff.Normalize();
     dest = this.Bot.GetPosition() + diff * 220.0;
     this.Bot.MoveTowards(dest);
 };

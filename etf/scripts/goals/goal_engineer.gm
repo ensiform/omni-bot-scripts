@@ -182,7 +182,10 @@ this.GetBuildSpots = function()
     {
         return null;
     }
-    dir.Normalize();
+    // GameMonkey's Vector3.Normalize returns a new vector; it does not mutate
+    // the original. Assign the result or the build spot ends up thousands of
+    // units away.
+    dir = dir.Normalize();
 
     // Sentry: stand 50 units beyond the desired sentry spot and face back
     // toward the base. ETF gives the sentry the engineer's opposite facing, so
