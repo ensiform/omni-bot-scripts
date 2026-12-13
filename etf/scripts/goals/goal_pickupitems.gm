@@ -3,7 +3,7 @@ this.Name = "PickupItems";
 this.Parent = "HighLevel";
 this.AlwaysRecieveEvents = true;
 this.PickupPriority = 0.9;
-this.Range = 200;
+this.Range = 600;
 this.Frequency = 5; // 1 to 10, 0 to disable
 
 this.LimitToNoEntityFlag(ENTFLAG.INWATER, ENTFLAG.UNDERWATER);
@@ -73,6 +73,14 @@ this.Events[EVENT.ENT_ENTER_RADIUS] = function(ent)
 
 this.NeedsAmmo = function(ent, entCat)
 {
+	// Engineers need cells for buildings/upgrades, but their current weapon
+	// may be full on nails/shells so the generic ammo check does not notice.
+	if (entCat == CAT.PICKUP_AMMO &&
+		this.Bot.GetClass() == CLASS.ENGINEER &&
+		this.Bot.GetWeaponAmmo(WEAPON.SPANNER) < 130) {
+		return true;
+	}
+
 	if (entCat == CAT.PICKUP_WEAPON) {
 		weapClass = GetEntClass(ent);
 		if (weapClass) {

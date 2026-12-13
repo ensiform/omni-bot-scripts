@@ -236,6 +236,9 @@ this.GetBuildSpots = function()
 this.MoveTo = function(pos, radius, timeout)
 {
     start = GetTime();
+    this.Stop();
+    this.GotoAsync(pos);
+
     while (this.IsActive() && GetTime() - start < timeout)
     {
         if (this.Bot.DistanceTo(pos) <= radius)
@@ -244,20 +247,42 @@ this.MoveTo = function(pos, radius, timeout)
             return true;
         }
 
+        if (this.Bot.IsStuck(1.0))
+        {
+            this.DebugPrint("path stuck, trying direct fallback");
+            this.Bot.ResetStuckTime();
+            this.Stop();
+            break;
+        }
+
         if (!this.Bot.IsFollowingPath())
         {
-            if (this.Goto(pos, radius) != EVENT.PATH_SUCCESS)
-            {
-                return false;
-            }
-            if (!this.IsActive())
-            {
-                return false;
-            }
-            this.Stop();
+            break;
         }
-        else
+        sleep(0.2);
+    }
+
+    this.Stop();
+
+    if (this.Bot.DistanceTo(pos) <= radius)
+    {
+        return true;
+    }
+
+    // The waypoint graph may have a gap or a bad connection near the build
+    // spot. If the destination is visible, walk it directly as a short-range
+    // fallback.
+    if (this.Bot.HasLineOfSightTo(pos) && this.Bot.DistanceTo(pos) < 500.0)
+    {
+        this.DebugPrint("direct fallback to build spot");
+        start = GetTime();
+        while (this.IsActive() && GetTime() - start < 8.0)
         {
+            if (this.Bot.DistanceTo(pos) <= radius)
+            {
+                return true;
+            }
+            this.Bot.MoveTowards(pos, radius);
             sleep(0.2);
         }
     }
@@ -291,8 +316,15 @@ this.BuildAt = function(standPos, facePos, button, buildingFlag)
 {
     if (!this.MoveTo(standPos, 60.0, 15.0))
     {
-        this.DebugPrint("failed to reach build spot");
-        return false;
+        if (this.Bot.HasLineOfSightTo(facePos) && this.Bot.DistanceTo(facePos) < 400.0)
+        {
+            this.DebugPrint("building from current position after path failure");
+        }
+        else
+        {
+            this.DebugPrint("failed to reach build spot");
+            return false;
+        }
     }
 
     this.FacePos(facePos);
