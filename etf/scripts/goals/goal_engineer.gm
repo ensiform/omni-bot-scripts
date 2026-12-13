@@ -17,6 +17,8 @@ this.Parent = "HighLevel";
 this.SkipGetPriorityWhenActive = true;
 this.Debug = true;
 
+print("ENGINEER: goal script loaded");
+
 this.FLAG_AT_BASE = 1;
 
 this.DispBuildCost = 100;
@@ -25,6 +27,7 @@ this.BuildWait = 8.0;
 this.ActionCooldown = 10.0;
 
 this.NextActionTime = 0;
+this.LastPrioDebug = 0;
 this.BuildSpots = null;
 this.BuildSpotFlagPos = null;
 this.SentryStatus = table();
@@ -54,6 +57,21 @@ this.IsDefender = function()
                             ROLE.DEFENDER3, ROLE.DEFENSECAPTAIN);
 };
 
+this.FindFlagGoal = function(teamName)
+{
+    goals = Util.GoalTable("FLAG_.*");
+    foreach (name and goal in goals)
+    {
+        goalName = goal.GetName().Lower(0);
+        if (goalName.Find(teamName) != -1)
+        {
+            return goal;
+        }
+    }
+
+    return null;
+};
+
 this.GetOwnFlag = function()
 {
     teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
@@ -62,7 +80,7 @@ this.GetOwnFlag = function()
         return null;
     }
 
-    return GetGoal("FLAG_" + teamName + "flag");
+    return this.FindFlagGoal(teamName);
 };
 
 this.GetEnemyFlag = function()
@@ -70,11 +88,11 @@ this.GetEnemyFlag = function()
     teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
     if (teamName == "red")
     {
-        return GetGoal("FLAG_blueflag");
+        return this.FindFlagGoal("blue");
     }
     if (teamName == "blue")
     {
-        return GetGoal("FLAG_redflag");
+        return this.FindFlagGoal("red");
     }
     return null;
 };
@@ -376,13 +394,38 @@ this.GetPriority = function()
     {
         this.Priority = 0;
 
-        if (this.Bot.GetClass() == CLASS.ENGINEER &&
+        isEngineer = (this.Bot.GetClass() == CLASS.ENGINEER);
+        own = this.GetOwnFlag();
+        enemy = this.GetEnemyFlag();
+
+        if (this.Debug && isEngineer && GetTime() - this.LastPrioDebug >= 5.0)
+        {
+            this.LastPrioDebug = GetTime();
+            ownName = "null";
+            ownState = -1;
+            if (own)
+            {
+                ownName = own.GetName();
+                ownState = own.GoalState;
+            }
+            enemyName = "null";
+            if (enemy)
+            {
+                enemyName = enemy.GetName();
+            }
+            print("ENGINEER[" + this.Bot.Name + "]: class=" + this.Bot.GetClass() +
+                  " defender=" + this.IsDefender() +
+                  " own=" + ownName + " state=" + ownState +
+                  " enemy=" + enemyName +
+                  " cells=" + this.GetCells() +
+                  " sentry=" + this.SentryOk + " disp=" + this.DispenserOk);
+        }
+
+        if (isEngineer &&
             !this.Bot.HasEntityFlag(ENTFLAG.DEAD) &&
             this.IsDefender() &&
             GetTime() >= this.NextActionTime)
         {
-            own = this.GetOwnFlag();
-            enemy = this.GetEnemyFlag();
             if (own && enemy && own.GoalState == this.FLAG_AT_BASE)
             {
                 this.RefreshBuildables();
