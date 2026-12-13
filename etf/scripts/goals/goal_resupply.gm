@@ -155,11 +155,13 @@ this.GetPriority = function()
 				{
 					if (needHealth)
 					{
-						this.Priority = 0.9;
+						// Slightly above the Engineer's build priority.
+						this.Priority = 0.95;
 					}
 					else
 					{
-						this.Priority = 0.8;
+						// Below the Engineer build priority, above flag defense.
+						this.Priority = 0.85;
 					}
 				}
 			}
@@ -363,7 +365,10 @@ this.Update = function()
 		dist = this.Bot.DistanceTo(pos);
 		if (dist <= 48.0)
 		{
+			// ETF resupply is a touch pickup, not a cabinet +use. Keep
+			// walking onto the bag while waiting so the trigger fires.
 			this.Stop();
+			this.Bot.MoveTowards(pos, 12.0);
 			if (!this.CheckTargetAtPosition())
 			{
 				return;
