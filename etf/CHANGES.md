@@ -45,6 +45,10 @@ local changes relative to the legacy package:
   - Sentry facing is set by building from the enemy side while facing back
     toward the base.
   - Not yet included: dispenser/sentry upgrades and sentry rotation.
+- `scripts/goals/goal_pickupitems.gm`
+  - Watch radius increased to 600 for nearby dropped ammo.
+  - Engineers treat low cells (spanner ammo) as a reason to pick up ammo, even
+    when their current gun's nails/shells are full.
 
 The following C++ changes are in the Omni-Bot source repository, not in this
 script repo:

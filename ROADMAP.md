@@ -4,8 +4,8 @@
 
 - **Engineer**: build/repair/upgrade sentry and dispenser, resupply. ETF does not
   have engineer teleporters. Buildout v1 (sentry first, dispenser when cells
-  allow, interactive `supply ammo` use) is in; upgrades and sentry rotation are
-  the follow-up.
+  allow, interactive `supply ammo` use) is in; first-pass ammo pickup seeking is
+  in `goal_pickupitems`; upgrades and sentry rotation are the follow-up.
 - **Paramedic**: heal teammates and cleanse status effects (disease, on fire)
   with the bioaxe/syringe. ETF does not have revive.
 - **Agent/Spy**: disguise, cloak, and backstab. ETF does not allow sapping
