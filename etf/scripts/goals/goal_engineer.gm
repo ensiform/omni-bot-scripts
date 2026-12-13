@@ -1,0 +1,477 @@
+// Engineer buildout v1.
+//
+// Scope for this pass:
+//  - place a supply station near the defended flag,
+//  - wait for cells from it,
+//  - place an autosentry toward the enemy approach,
+//  - stop once both exist.
+//
+// Not in this pass: sentry/dispenser upgrades, dispenser level handling, and
+// sentry rotation. Sensible sentry facing is handled by building it from the
+// enemy side while facing back toward the base; the game gives the sentry the
+// engineer's opposite facing.
+
+this.Name = "Engineer";
+this.Parent = "HighLevel";
+this.SkipGetPriorityWhenActive = true;
+this.Debug = true;
+
+this.FLAG_AT_BASE = 1;
+
+this.DispBuildCost = 100;
+this.SentryBuildCost = 130;
+this.BuildWait = 8.0;
+this.ActionCooldown = 10.0;
+
+this.NextActionTime = 0;
+this.BuildSpots = null;
+this.BuildSpotFlagPos = null;
+this.SentryStatus = table();
+this.DispenserStatus = table();
+this.AmmoTable = table();
+this.SentryOk = false;
+this.DispenserOk = false;
+this.SentryEntity = null;
+this.DispenserEntity = null;
+
+this.DebugPrint = function(msg)
+{
+    if (this.Debug)
+    {
+        print("ENGINEER[" + this.Bot.Name + "]: " + msg);
+    }
+};
+
+this.IsDefender = function()
+{
+    if (!this.Bot.HasRole())
+    {
+        return true;
+    }
+
+    return this.Bot.HasRole(ROLE.DEFENDER, ROLE.DEFENDER1, ROLE.DEFENDER2,
+                            ROLE.DEFENDER3, ROLE.DEFENSECAPTAIN);
+};
+
+this.GetOwnFlag = function()
+{
+    teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
+    if (!teamName)
+    {
+        return null;
+    }
+
+    return GetGoal("FLAG_" + teamName + "flag");
+};
+
+this.GetEnemyFlag = function()
+{
+    teamName = Util.TeamName(this.Bot.GetTeam()).Lower(0);
+    if (teamName == "red")
+    {
+        return GetGoal("FLAG_blueflag");
+    }
+    if (teamName == "blue")
+    {
+        return GetGoal("FLAG_redflag");
+    }
+    return null;
+};
+
+this.GetCells = function()
+{
+    if (this.Bot.GetCurrentAmmo(this.AmmoTable, 0, WEAPON.RAILGUN))
+    {
+        return this.AmmoTable.CurrentAmmo;
+    }
+    return 0;
+};
+
+this.FindOwnBuildable = function(classId)
+{
+    tbl = table();
+    this.Bot.GetAllAlly(CAT.BUILDABLE, classId, tbl);
+
+    me = this.Bot.GetGameEntity();
+    foreach (ent in tbl)
+    {
+        if (!EntityIsValid(ent))
+        {
+            continue;
+        }
+
+        owner = GetEntOwner(ent);
+        if (EntityIsValid(owner) && owner == me)
+        {
+            return ent;
+        }
+    }
+
+    return null;
+};
+
+this.RefreshBuildables = function()
+{
+    if (this.Bot.GetSentryStatus(this.SentryStatus))
+    {
+        this.SentryOk = true;
+    }
+    else
+    {
+        this.SentryOk = false;
+    }
+
+    if (this.Bot.GetDispenserStatus(this.DispenserStatus))
+    {
+        this.DispenserOk = true;
+    }
+    else
+    {
+        this.DispenserOk = false;
+    }
+
+    this.SentryEntity = this.FindOwnBuildable(CLASS.SENTRY);
+    this.DispenserEntity = this.FindOwnBuildable(CLASS.DISPENSER);
+
+    if (!this.SentryOk && EntityIsValid(this.SentryEntity))
+    {
+        this.SentryOk = true;
+    }
+    if (!this.DispenserOk && EntityIsValid(this.DispenserEntity))
+    {
+        this.DispenserOk = true;
+    }
+};
+
+this.GetBuildSpots = function()
+{
+    own = this.GetOwnFlag();
+    enemy = this.GetEnemyFlag();
+    if (!own || !enemy)
+    {
+        return null;
+    }
+
+    ownPos = own.GetPosition();
+    if (this.BuildSpots && this.BuildSpotFlagPos &&
+        DistanceBetween(this.BuildSpotFlagPos, ownPos) <= 64.0)
+    {
+        return this.BuildSpots;
+    }
+
+    dir = enemy.GetPosition() - ownPos;
+    dir = Vector3(dir.x, dir.y, 0);
+    if (dir.Length() < 1.0)
+    {
+        return null;
+    }
+    dir.Normalize();
+
+    // Sentry: stand 50 units beyond the desired sentry spot and face back
+    // toward the base. ETF gives the sentry the engineer's opposite facing, so
+    // this makes it face the enemy approach.
+    sentryStandCand = ownPos + dir * 310.0;
+    sentryWp = Wp.GetClosestWaypoint(sentryStandCand);
+    if (!sentryWp)
+    {
+        return null;
+    }
+    sentryStand = sentryWp.position;
+    sentrySpot = sentryStand - dir * 50.0;
+
+    // Dispenser: stand on the base side of the spot and face it.
+    dispStandCand = ownPos + dir * 80.0;
+    dispWp = Wp.GetClosestWaypoint(dispStandCand);
+    if (!dispWp)
+    {
+        return null;
+    }
+    dispStand = dispWp.position;
+    dispSpot = dispStand + dir * 50.0;
+
+    this.BuildSpots =
+    {
+        sentrySpot = sentrySpot,
+        sentryStand = sentryStand,
+        dispSpot = dispSpot,
+        dispStand = dispStand,
+    };
+    this.BuildSpotFlagPos = ownPos;
+
+    return this.BuildSpots;
+};
+
+this.MoveTo = function(pos, radius, timeout)
+{
+    start = GetTime();
+    while (this.IsActive() && GetTime() - start < timeout)
+    {
+        if (this.Bot.DistanceTo(pos) <= radius)
+        {
+            this.Stop();
+            return true;
+        }
+
+        if (!this.Bot.IsFollowingPath())
+        {
+            if (this.Goto(pos, radius) != EVENT.PATH_SUCCESS)
+            {
+                return false;
+            }
+            if (!this.IsActive())
+            {
+                return false;
+            }
+            this.Stop();
+        }
+        else
+        {
+            sleep(0.2);
+        }
+    }
+
+    return this.Bot.DistanceTo(pos) <= radius;
+};
+
+this.FacePos = function(pos)
+{
+    this.AddAimRequest(Priority.High, "position", pos);
+
+    for (i = 0; i < 12 && this.IsActive(); ++i)
+    {
+        if (this.Bot.InFieldOfView(pos, 30))
+        {
+            break;
+        }
+        sleep(0.1);
+    }
+    sleep(0.2);
+};
+
+this.HoldBuild = function(facePos)
+{
+    this.Bot.MoveTowards(this.Bot.GetPosition());
+    this.AddAimRequest(Priority.High, "position", facePos);
+    sleep(0.4);
+};
+
+this.BuildAt = function(standPos, facePos, button, buildingFlag)
+{
+    if (!this.MoveTo(standPos, 60.0, 15.0))
+    {
+        this.DebugPrint("failed to reach build spot");
+        return false;
+    }
+
+    this.FacePos(facePos);
+    this.Bot.MoveTowards(this.Bot.GetPosition());
+    this.Bot.PressButton(button);
+    sleep(0.8);
+
+    if (!this.Bot.HasEntityFlag(buildingFlag))
+    {
+        this.DebugPrint("build command did not start");
+        this.ReleaseAimRequest();
+        return false;
+    }
+
+    this.DebugPrint("building at " + facePos);
+    end = GetTime() + this.BuildWait;
+    while (this.IsActive() && GetTime() < end && this.Bot.HasEntityFlag(buildingFlag))
+    {
+        this.HoldBuild(facePos);
+    }
+
+    this.ReleaseAimRequest();
+    sleep(0.4);
+    return !this.Bot.HasEntityFlag(buildingFlag);
+};
+
+this.WaitForCells = function(target, timeout)
+{
+    if (this.GetCells() >= target)
+    {
+        return true;
+    }
+
+    dispPos = null;
+    if (this.Bot.GetDispenserStatus(this.DispenserStatus))
+    {
+        dispPos = this.DispenserStatus.Position;
+    }
+    else if (EntityIsValid(this.DispenserEntity))
+    {
+        dispPos = GetEntPosition(this.DispenserEntity);
+    }
+
+    if (!dispPos)
+    {
+        return false;
+    }
+
+    this.DebugPrint("waiting for cells " + this.GetCells() + "/" + target);
+    start = GetTime();
+    while (this.IsActive() && GetTime() - start < timeout)
+    {
+        if (this.GetCells() >= target)
+        {
+            return true;
+        }
+
+        this.Bot.MoveTowards(dispPos, 50.0);
+        sleep(0.3);
+    }
+
+    this.DebugPrint("cell wait timed out at " + this.GetCells());
+    return this.GetCells() >= target;
+};
+
+this.GetPriority = function()
+{
+    for (;;)
+    {
+        this.Priority = 0;
+
+        if (this.Bot.GetClass() == CLASS.ENGINEER &&
+            !this.Bot.HasEntityFlag(ENTFLAG.DEAD) &&
+            this.IsDefender() &&
+            GetTime() >= this.NextActionTime)
+        {
+            own = this.GetOwnFlag();
+            enemy = this.GetEnemyFlag();
+            if (own && enemy && own.GoalState == this.FLAG_AT_BASE)
+            {
+                this.RefreshBuildables();
+                if (!this.SentryOk || !this.DispenserOk)
+                {
+                    this.Priority = 0.9;
+                }
+            }
+        }
+
+        sleep(0.5);
+    }
+};
+
+this.Update = function()
+{
+    while (this.IsActive())
+    {
+        if (this.Bot.GetClass() != CLASS.ENGINEER ||
+            this.Bot.HasEntityFlag(ENTFLAG.DEAD) ||
+            !this.IsDefender())
+        {
+            this.Finished();
+            return;
+        }
+
+        own = this.GetOwnFlag();
+        enemy = this.GetEnemyFlag();
+        if (!own || !enemy || own.GoalState != this.FLAG_AT_BASE)
+        {
+            this.Finished();
+            return;
+        }
+
+        spots = this.GetBuildSpots();
+        if (!spots)
+        {
+            this.DebugPrint("no build spots");
+            this.NextActionTime = GetTime() + this.ActionCooldown;
+            this.Finished();
+            return;
+        }
+
+        this.RefreshBuildables();
+
+        // Dispenser first: it supplies the cells needed for the sentry.
+        if (!this.DispenserOk)
+        {
+            if (this.Bot.HasEntityFlag(ENTFLAG.BUILDING_DISP))
+            {
+                this.HoldBuild(spots.dispSpot);
+                continue;
+            }
+
+            if (this.GetCells() < this.DispBuildCost)
+            {
+                this.DebugPrint("not enough cells for dispenser: " + this.GetCells());
+                this.NextActionTime = GetTime() + this.ActionCooldown;
+                this.Finished();
+                return;
+            }
+
+            if (!this.BuildAt(spots.dispStand, spots.dispSpot,
+                              BTN.BUILDDISPENSER, ENTFLAG.BUILDING_DISP))
+            {
+                this.NextActionTime = GetTime() + this.ActionCooldown;
+                this.Finished();
+                return;
+            }
+
+            sleep(0.5);
+            this.RefreshBuildables();
+            if (!this.DispenserOk)
+            {
+                this.DebugPrint("dispenser not reported after build");
+                this.NextActionTime = GetTime() + 3.0;
+                this.Finished();
+                return;
+            }
+            continue;
+        }
+
+        if (!this.SentryOk)
+        {
+            if (this.Bot.HasEntityFlag(ENTFLAG.BUILDING_SG))
+            {
+                this.HoldBuild(spots.sentrySpot);
+                continue;
+            }
+
+            if (this.GetCells() < this.SentryBuildCost)
+            {
+                if (!this.WaitForCells(this.SentryBuildCost, 10.0))
+                {
+                    this.NextActionTime = GetTime() + this.ActionCooldown;
+                    this.Finished();
+                    return;
+                }
+            }
+
+            if (!this.BuildAt(spots.sentryStand, spots.sentrySpot,
+                              BTN.BUILDSENTRY, ENTFLAG.BUILDING_SG))
+            {
+                this.NextActionTime = GetTime() + this.ActionCooldown;
+                this.Finished();
+                return;
+            }
+
+            sleep(0.5);
+            this.RefreshBuildables();
+            if (!this.SentryOk)
+            {
+                this.DebugPrint("sentry not reported after build");
+                this.NextActionTime = GetTime() + 3.0;
+                this.Finished();
+                return;
+            }
+            continue;
+        }
+
+        this.DebugPrint("buildout complete");
+        this.Finished();
+        return;
+    }
+};
+
+this.Exit = function()
+{
+    this.ReleaseAimRequest();
+    this.Stop();
+    this.Bot.ReleaseButton(BTN.ATTACK1);
+    this.BuildSpots = null;
+    this.BuildSpotFlagPos = null;
+    this.SentryStatus = table();
+    this.DispenserStatus = table();
+};

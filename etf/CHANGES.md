@@ -23,7 +23,8 @@ local changes relative to the legacy package:
 - `scripts/goals/goal_combatmovement.gm`
   - Generic approach/hold/backoff movement around the current weapon range.
   - Never overrides an active objective path (`Bot.IsFollowingPath` binding).
-  - Honors `DisableCombatMovement` so camp/snipe holds are not disturbed.
+  - Honors `DisableCombatMovement` and skips movement while camp/snipe holds or
+    the Engineer buildout goal is active.
   - Keeps the legacy dodge/strafe behavior.
 - `scripts/goals/goal_rolemanager.gm`
   - Class-based role preferences: sniper/heavy/engineer defend;
@@ -33,6 +34,14 @@ local changes relative to the legacy package:
 - `scripts/weapons/weapon_axe.gm`, `weapon_knife.gm`, `weapon_spanner.gm`
   - Melee desirability corrected to real reach (0-40 instead of 0-64) and
     lowered below guns so melee is a fallback.
+- `scripts/goals/goal_engineer.gm`
+  - Engineer buildout v1: place a supply station near the defended flag, wait
+    for cells, then place an autosentry toward the enemy approach.
+  - Uses buildable status events for sentry/dispenser health/level and the
+    supply station position.
+  - Sentry facing is set by building from the enemy side while facing back
+    toward the base.
+  - Not yet included: dispenser/sentry upgrades and sentry rotation.
 
 The following C++ changes are in the Omni-Bot source repository, not in this
 script repo:
@@ -44,3 +53,6 @@ script repo:
 - `Bot.GetGrenadeAmmo` binding.
 - `Bot.IsFollowingPath` binding.
 - ETF minigun movement gate when firing.
+- `Bot.GetSentryStatus` / `Bot.GetDispenserStatus` bindings backed by the
+  `TF_MSG_SENTRY_STATS` / `TF_MSG_DISPENSER_STATS` events.
+- Dispenser status now reports level and max health.

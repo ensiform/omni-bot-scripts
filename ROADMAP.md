@@ -3,7 +3,8 @@
 ## Near term
 
 - **Engineer**: build/repair/upgrade sentry and dispenser, resupply. ETF does not
-  have engineer teleporters.
+  have engineer teleporters. Buildout v1 (dispenser + sentry placement) is in;
+  dispenser/sentry upgrades and sentry rotation are the follow-up.
 - **Paramedic**: heal teammates and cleanse status effects (disease, on fire)
   with the bioaxe/syringe. ETF does not have revive.
 - **Agent/Spy**: disguise, cloak, and backstab. ETF does not allow sapping

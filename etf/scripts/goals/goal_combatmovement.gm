@@ -93,7 +93,7 @@ this.ShouldCombatMovement = function()
     }
 
     highGoal = this.Bot.GetHighLevelGoalName();
-    if (highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems")
+    if (highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems" || highGoal == "Engineer")
     {
         return false;
     }
@@ -145,7 +145,7 @@ this.CanMove = function()
     }
 
     highGoal = this.Bot.GetHighLevelGoalName();
-    if (highGoal == "FLAG" || highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems")
+    if (highGoal == "FLAG" || highGoal == "CAMP" || highGoal == "SNIPE" || highGoal == "PickupItems" || highGoal == "Engineer")
     {
         return false;
     }
