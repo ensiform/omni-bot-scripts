@@ -2,13 +2,19 @@
 
 ## Near term
 
-- **Engineer**: build/repair/upgrade sentry and dispenser, resupply, then teleporters.
-- **Paramedic**: heal and revive nearby teammates.
-- **Agent/Spy**: disguise, cloak, backstab, sap enemy buildings.
+- **Engineer**: build/repair/upgrade sentry and dispenser, resupply. ETF does not
+  have engineer teleporters.
+- **Paramedic**: heal teammates and cleanse status effects (disease, on fire)
+  with the bioaxe/syringe. ETF does not have revive.
+- **Agent/Spy**: disguise, cloak, and backstab. ETF does not allow sapping
+  buildings.
+- **Sniper**: hold strategic `CAMP`/`SNIPE` positions, watch midfield and
+  alternate routes, and use the existing camp stance/peek behavior. ETF sniper
+  zoom is a cgame FOV change, not a separate aiming system.
 - **Demoman/Grenadier**: pipe traps, detpack, grenade utility.
 - **Scout/Recon**: conc movement, faster flag/escort play.
-- **Sniper**: defensive camp/snipe positions and zoom behavior.
-- **Objective coverage**: capture-point modes, missing patrol/defense map goals, flag escort.
+- **Objective coverage**: capture-point modes, missing patrol/defense map goals,
+  flag escort.
 
 ## Combat
 
@@ -17,11 +23,15 @@ The current combat layer is deliberately simple and waypoint-based:
 - approach/hold at the current weapon's useful range,
 - dodge/strafe while shooting,
 - back off when a long-range weapon is too close,
-- never override an active objective path.
+- never override an active objective path, and honor camp/snipe
+  `DisableCombatMovement`.
 
-Cover/peeking is not a standard TF behavior and is not planned. Further combat
-work should focus on target priority (flag carrier, sentry, medic), not on
-cover systems that the waypoint graph cannot support well.
+General cover/peeking is not a standard TF behavior. Sniper holds are the
+exception: the existing `goal_camp.gm` already supports crouch/prone/peek
+stances on `SNIPE` goals, and that should be tuned rather than replaced with a
+general cover system. Further combat work should focus on target priority
+(flag carrier, sentry, medic), not cover systems that the waypoint graph cannot
+support well.
 
 ## Long term
 

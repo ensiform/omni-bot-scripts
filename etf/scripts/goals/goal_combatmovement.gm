@@ -86,6 +86,12 @@ this.GetRange = function(weaponId)
 
 this.ShouldCombatMovement = function()
 {
+    // Camp/snipe goals set this so the bot holds its spot instead of chasing.
+    if (this.Bot.DisableCombatMovement)
+    {
+        return false;
+    }
+
     // Do not disturb interaction goals with dodge buttons.
     highGoal = this.Bot.GetHighLevelGoalName();
     if (highGoal == "PickupItems")
@@ -134,6 +140,11 @@ this.EntFlagCheck = function()
 // The flag/capture goal owns movement while it is pathing. Do not fight it.
 this.CanMove = function()
 {
+    if (this.Bot.DisableCombatMovement)
+    {
+        return false;
+    }
+
     highGoal = this.Bot.GetHighLevelGoalName();
     if (highGoal == "FLAG" || highGoal == "PickupItems")
     {

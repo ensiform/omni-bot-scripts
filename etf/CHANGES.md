@@ -23,6 +23,7 @@ local changes relative to the legacy package:
 - `scripts/goals/goal_combatmovement.gm`
   - Generic approach/hold/backoff movement around the current weapon range.
   - Never overrides an active objective path (`Bot.IsFollowingPath` binding).
+  - Honors `DisableCombatMovement` so camp/snipe holds are not disturbed.
   - Keeps the legacy dodge/strafe behavior.
 - `scripts/goals/goal_rolemanager.gm`
   - Class-based role preferences: sniper/heavy/engineer defend;
