@@ -99,7 +99,9 @@ this.GetEnemyFlag = function()
 
 this.GetCells = function()
 {
-    if (this.Bot.GetCurrentAmmo(this.AmmoTable, 0, WEAPON.RAILGUN))
+    // The engineer's cells are the spanner/AXE ammo type. WP_RAILGUN uses
+    // nails, which is why the old check reported 50 instead of the HUD's 200.
+    if (this.Bot.GetCurrentAmmo(this.AmmoTable, 0, WEAPON.SPANNER))
     {
         return this.AmmoTable.CurrentAmmo;
     }
