@@ -266,7 +266,9 @@ member DrawSpawns = function()
 Util.EngineerFindOwnBuildable = function(bot, classId)
 {
 	tbl = table();
-	bot.GetAllAlly(CAT.BUILDABLE, classId, tbl);
+	// GetAllType avoids depending on the ally filter for static buildables;
+	// ownership is checked below.
+	bot.GetAllType(CAT.BUILDABLE, classId, tbl);
 
 	me = bot.GetGameEntity();
 	foreach (ent in tbl)

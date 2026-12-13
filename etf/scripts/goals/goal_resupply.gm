@@ -23,6 +23,8 @@ this.Parent = "HighLevel";
 this.SkipGetPriorityWhenActive = true;
 this.Debug = true;
 
+print("RESUPPLY: goal script loaded");
+
 // FNV-1a of "backpack", matching the map goal type hash.
 this.BACKPACK = 0x7d7eabcb;
 
@@ -53,6 +55,7 @@ this.StaticBlockedUntil = 0;
 this.LastPathPos = null;
 this.WaitStart = 0;
 this.NextRetryTime = 0;
+this.LastDebug = 0;
 
 this.SentryStatus = table();
 this.DispenserStatus = table();
@@ -63,6 +66,11 @@ this.DebugPrint = function(msg)
 	{
 		print("RESUPPLY[" + this.Bot.Name + "]: " + msg);
 	}
+};
+
+this.GetCells = function()
+{
+	return this.Bot.GetWeaponAmmo(WEAPON.SPANNER);
 };
 
 this.IsDefender = function()
@@ -191,12 +199,19 @@ this.StationHasAmmo = function(station, needCells)
 this.FindSupplyStations = function()
 {
 	tbl = table();
-	this.Bot.GetAllAlly(CAT.BUILDABLE, CLASS.DISPENSER, tbl);
+	// GetAllType avoids depending on the ally filter for static buildables;
+	// the team is checked below.
+	this.Bot.GetAllType(CAT.BUILDABLE, CLASS.DISPENSER, tbl);
 
 	stations = table();
 	foreach (ent in tbl)
 	{
 		if (!EntityIsValid(ent))
+		{
+			continue;
+		}
+
+		if (GetEntTeam(ent) != this.Bot.GetTeam())
 		{
 			continue;
 		}
@@ -333,6 +348,63 @@ this.GetPriority = function()
 						this.Priority = 0.85;
 					}
 				}
+
+				if (this.Debug && this.Bot.GetClass() == CLASS.ENGINEER &&
+					GetTime() - this.LastDebug >= 5.0)
+				{
+					this.LastDebug = GetTime();
+
+					bagCount = 0;
+					if (this.DestGoals)
+					{
+						bagCount = tableCount(this.DestGoals);
+					}
+
+					dropCount = 0;
+					if (EntityIsValid(dropped))
+					{
+						dropCount = 1;
+					}
+
+					stationCount = 0;
+					stationInfo = "";
+					if (this.SupplyStations)
+					{
+						stationCount = tableCount(this.SupplyStations);
+						for (i = 0; i < stationCount; ++i)
+						{
+							st = this.SupplyStations[i];
+							stationInfo = stationInfo + " [" +
+								GetGameIdFromEntity(st.Entity) +
+								" L" + st.Level + " C" + st.Cells +
+								" S" + st.Shells + "]";
+						}
+					}
+
+					dryCount = 0;
+					if (this.DryStations)
+					{
+						dryCount = tableCount(this.DryStations);
+					}
+
+					print("RESUPPLY[" + this.Bot.Name + "]: cells=" + this.GetCells() +
+						  " need=" + this.GetEngineerCellsNeeded() +
+						  " ammo=" + needAmmo + " hp=" + needHealth +
+						  " bag=" + bagCount + " drop=" + dropCount +
+						  " station=" + stationCount + " dry=" + dryCount +
+						  " prio=" + this.Priority + stationInfo);
+				}
+			}
+			else if (this.Debug && this.Bot.GetClass() == CLASS.ENGINEER &&
+					 GetTime() - this.LastDebug >= 5.0)
+			{
+				this.LastDebug = GetTime();
+				sentryOk = this.Bot.GetSentryStatus(this.SentryStatus);
+				dispOk = this.Bot.GetDispenserStatus(this.DispenserStatus);
+				print("RESUPPLY[" + this.Bot.Name + "]: no need cells=" + this.GetCells() +
+					  " need=" + this.GetEngineerCellsNeeded() +
+					  " defender=" + this.IsDefender() +
+					  " sentry=" + sentryOk + " disp=" + dispOk);
 			}
 		}
 
