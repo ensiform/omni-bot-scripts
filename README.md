@@ -1,4 +1,4 @@
-# Omni-Bot ET scripts
+# Omni-Bot scripts
 
 Snapshot of the ET-era Omni-Bot scripts from the Assembla SVN repository.
 
